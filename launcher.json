@@ -1,6 +1,6 @@
 {
   "manifest": 1,
-  "version": "1.2.4",
+  "version": "1.2.5",
   "author": "fidgetymo",
   "license": "MIT",
   "main": "index.html",
@@ -8,6 +8,6 @@
     "en": "Prism 3D"
   },
   "description": {
-    "en": "Prism 3D with inputs and apps in one gallery. Inputs come first, then apps, following the tiles shown on Glasshouse Home. Opening Home lands on the last app or input. Home Assistant stays on its own row. Drawing stops at rest and while covered. Requires WebGL 1."
+    "en": "Prism 3D with inputs and apps in one gallery. Inputs come first, then apps, following the tiles shown on Glasshouse Home. Opening Home lands on the last app or input. The bottom title, count, and dots stay hidden. Home Assistant stays on its own row. Drawing stops at rest and while covered. Requires WebGL 1."
   }
 }
