@@ -8,6 +8,7 @@ This build keeps the WebGL gallery and puts the tiles Glasshouse Home currently 
 - Apps after that, in the Apps row order
 - Hidden apps, hidden inputs, unused inputs left out by Glasshouse, hidden Apps or Inputs rows, and apps in More apps are omitted
 - LG Home appears only when Glasshouse Home still shows that tile
+- Opening the launcher lands on the last app or input Glasshouse reports
 - Home Assistant devices stay on the separate Home row
 
 ## Install on the TV
