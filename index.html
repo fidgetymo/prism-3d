@@ -386,85 +386,15 @@ body{background:#050914 url(spectrum.jpg) center center/cover no-repeat}
     return { text: str + '\u2026', px: minPx };
   }
 
-  function inputHdmiPort(item) {
-    if (!item || item.kind !== 'input') return 0;
-    var meta = item.entity;
-    if (meta && meta.port > 0) return meta.port;
-    if (/hdmi[\s:_-]*([0-9]+)/i.test(item.id || '')) return parseInt(RegExp.$1, 10) || 0;
-    if (/hdmi[\s:_-]*([0-9]+)/i.test(item.title || '')) return parseInt(RegExp.$1, 10) || 0;
-    return 0;
-  }
-
   function paintInputCard(ctx, item) {
     var s = 256;
-    var meta = item.entity || {};
-    var hdmiPort = inputHdmiPort(item);
-    var id = String(item.id || '').toLowerCase();
-    var title = String(item.title || '');
+    var title = String(item.title || 'Input');
+    var fit = fitText(ctx, title, 214, '400', 56, 24, 'Outfit, sans-serif');
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-
-    if (hdmiPort > 0) {
-      var isGeneric = /^\s*hdmi\s*[0-9]+\s*$/i.test(title);
-      ctx.fillStyle = 'rgba(255,255,255,0.58)';
-      ctx.font = '600 ' + (isGeneric ? '32px' : '28px') + ' Manrope, sans-serif';
-      ctx.fillText('HDMI', s * 0.5, isGeneric ? 82 : 58);
-
-      ctx.fillStyle = 'rgba(255,255,255,0.96)';
-      ctx.font = '300 ' + (isGeneric ? '104px' : '88px') + ' Outfit, sans-serif';
-      ctx.fillText(String(hdmiPort), s * 0.5, isGeneric ? 162 : 132);
-
-      if (!isGeneric && title) {
-        var fit = fitText(ctx, title, 218, '500', 28, 20, 'Manrope, sans-serif');
-        ctx.fillStyle = 'rgba(255,255,255,0.72)';
-        ctx.font = '500 ' + fit.px + 'px Manrope, sans-serif';
-        ctx.fillText(fit.text, s * 0.5, 212);
-      }
-      return;
-    }
-
-    ctx.strokeStyle = 'rgba(255,255,255,0.88)';
-    ctx.fillStyle = 'rgba(255,255,255,0.88)';
-    ctx.lineWidth = 4.5;
-    ctx.lineCap = 'round';
-    ctx.lineJoin = 'round';
-
-    if (meta.tuner || id === 'tv' || /^tv$/i.test(title)) {
-      roundedRectPath(ctx, 76, 56, 104, 68, 10);
-      ctx.stroke();
-      ctx.beginPath();
-      ctx.moveTo(104, 138); ctx.lineTo(152, 138);
-      ctx.moveTo(128, 124); ctx.lineTo(128, 138);
-      ctx.stroke();
-      ctx.fillStyle = 'rgba(255,255,255,0.94)';
-      ctx.font = '400 42px Outfit, sans-serif';
-      ctx.fillText('TV', s * 0.5, 196);
-    } else if (id === 'airplay' || /airplay/i.test(title)) {
-      ctx.beginPath();
-      ctx.moveTo(92, 122); ctx.lineTo(76, 122); ctx.lineTo(76, 60);
-      ctx.lineTo(180, 60); ctx.lineTo(180, 122); ctx.lineTo(164, 122);
-      ctx.stroke();
-      ctx.beginPath();
-      ctx.moveTo(128, 108); ctx.lineTo(152, 140); ctx.lineTo(104, 140); ctx.closePath();
-      ctx.fill();
-      ctx.fillStyle = 'rgba(255,255,255,0.86)';
-      ctx.font = '500 30px Manrope, sans-serif';
-      ctx.fillText('AirPlay', s * 0.5, 198);
-    } else if (id === 'allinputs') {
-      roundedRectPath(ctx, 84, 58, 36, 36, 8); ctx.stroke();
-      roundedRectPath(ctx, 136, 58, 36, 36, 8); ctx.stroke();
-      roundedRectPath(ctx, 84, 110, 36, 36, 8); ctx.stroke();
-      roundedRectPath(ctx, 136, 110, 36, 36, 8); ctx.stroke();
-      var fitAll = fitText(ctx, title || 'Inputs', 218, '500', 28, 20, 'Manrope, sans-serif');
-      ctx.fillStyle = 'rgba(255,255,255,0.86)';
-      ctx.font = '500 ' + fitAll.px + 'px Manrope, sans-serif';
-      ctx.fillText(fitAll.text, s * 0.5, 198);
-    } else {
-      var fitOther = fitText(ctx, title || 'Input', 214, '400', 52, 26, 'Outfit, sans-serif');
-      ctx.fillStyle = 'rgba(255,255,255,0.92)';
-      ctx.font = '400 ' + fitOther.px + 'px Outfit, sans-serif';
-      ctx.fillText(fitOther.text, s * 0.5, s * 0.5);
-    }
+    ctx.fillStyle = 'rgba(255,255,255,0.94)';
+    ctx.font = '400 ' + fit.px + 'px Outfit, sans-serif';
+    ctx.fillText(fit.text, s * 0.5, s * 0.5);
   }
 
   function paintCardTexture(item, img) {
@@ -782,10 +712,6 @@ body{background:#050914 url(spectrum.jpg) center center/cover no-repeat}
       if (it.entity.subText) parts.push(it.entity.subText);
       if (dimmer(it.entity)) parts.push('Hold OK to adjust');
       subEl.textContent = parts.join(' \u00b7 ');
-    } else if (it && it.kind === 'input') {
-      var port = inputHdmiPort(it);
-      var showPort = port > 0 && !/hdmi/i.test(it.title || '');
-      subEl.textContent = (showPort ? ('HDMI ' + port + ' \u00b7 ') : '') + (focusedIndex + 1) + ' / ' + list.length;
     } else {
       subEl.textContent = it ? ((focusedIndex + 1) + ' / ' + list.length) : '';
     }
@@ -1151,8 +1077,8 @@ body{background:#050914 url(spectrum.jpg) center center/cover no-repeat}
           { id: 'spotify', title: 'Spotify' }
         ],
         inputs: [
-          { id: 'hdmi1', title: 'HDMI 1 · Apple TV', port: 1 },
-          { id: 'hdmi2', title: 'HDMI 2 · PS5', port: 2 },
+          { id: 'hdmi1', title: 'PC', port: 1 },
+          { id: 'hdmi2', title: 'Plex Box', port: 2 },
           { id: 'hdmi3', title: 'HDMI 3', port: 3, hidden: true }
         ]
       });
