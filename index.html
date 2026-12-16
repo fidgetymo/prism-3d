@@ -956,6 +956,80 @@ body{background:#050914 url(spectrum.jpg) center center/cover no-repeat}
     };
   }
 
+  var landPending = true;
+
+  function lastOpenedIndex(now) {
+    var i, item, ids, portHits, portIndex;
+    if (!now || !rows.hub.length) return -1;
+    if (now.kind === 'app' && now.appId) {
+      for (i = 0; i < rows.hub.length; i++) {
+        item = rows.hub[i];
+        if ((item.kind === 'app' || item.kind === 'lghome') && item.id === now.appId) return i;
+      }
+      return -1;
+    }
+    if (now.kind === 'channel') {
+      for (i = 0; i < rows.hub.length; i++) {
+        item = rows.hub[i];
+        if (item.kind === 'input' && item.entity && item.entity.tuner) return i;
+      }
+      return -1;
+    }
+    if (now.kind !== 'input') return -1;
+    ids = now.devices || [];
+    var titleHit = -1, titleHits = 0;
+    for (i = 0; i < rows.hub.length; i++) {
+      item = rows.hub[i];
+      if (item.kind !== 'input' || ids.indexOf(item.id) === -1) continue;
+      if (now.title && item.title && now.title.indexOf(item.title) !== -1) {
+        titleHits++;
+        titleHit = i;
+      }
+    }
+    if (titleHits === 1) return titleHit;
+    for (i = 0; i < rows.hub.length; i++) {
+      item = rows.hub[i];
+      if (item.kind === 'input' && ids.indexOf(item.id) !== -1) return i;
+    }
+    if (!(now.port > 0)) return -1;
+    portHits = 0;
+    portIndex = -1;
+    for (i = 0; i < rows.hub.length; i++) {
+      item = rows.hub[i];
+      if (item.kind === 'input' && item.entity && item.entity.port === now.port) {
+        portHits++;
+        portIndex = i;
+      }
+    }
+    return portHits === 1 ? portIndex : -1;
+  }
+
+  function landOnLastOpened() {
+    if (!landPending || !rows.hub.length || typeof XMLHttpRequest === 'undefined') return;
+    var req = new XMLHttpRequest();
+    req.open('GET', '/api/home/now', true);
+    req.timeout = 4000;
+    req.onload = function () {
+      var now = null, idx;
+      if (!landPending) return;
+      try { now = JSON.parse(req.responseText); } catch (e) {}
+      landPending = false;
+      idx = lastOpenedIndex(now);
+      if (idx < 0) return;
+      activeRow = 'hub';
+      rowIndex.hub = idx;
+      rebuildDots();
+      focusTo(idx, true);
+    };
+    req.onerror = req.ontimeout = function () { landPending = false; };
+    req.send();
+  }
+
+  function requestLand() {
+    landPending = true;
+    if (rows.hub.length) landOnLastOpened();
+  }
+
   function applyCatalogue(cat) {
     var keep = null;
     if (activeRow === 'hub' && rows.hub[focusedIndex]) {
@@ -991,6 +1065,7 @@ body{background:#050914 url(spectrum.jpg) center center/cover no-repeat}
     if (activeRow === 'hub') focusedIndex = nextIndex;
     rebuildDots();
     focusTo(activeRow === 'hub' ? nextIndex : Math.min(focusedIndex, Math.max(0, currentList().length - 1)), true);
+    if (landPending) landOnLastOpened();
   }
 
   function loadHa() {
@@ -1329,6 +1404,7 @@ body{background:#050914 url(spectrum.jpg) center center/cover no-repeat}
       clearInterval(haTimer);
     } else if (!covered) {
       startClock();
+      requestLand();
       if (!rows.hub.length) load();
       else loadHa();
       wake();
@@ -1337,7 +1413,13 @@ body{background:#050914 url(spectrum.jpg) center center/cover no-repeat}
 
   if (window.Glasshouse) {
     if (typeof Glasshouse.onHome === 'function') {
-      Glasshouse.onHome(function () { dismiss(); activeRow = 'hub'; rowIndex.hub = 0; rebuildDots(); focusTo(0, false); syncHaPolling(); });
+      Glasshouse.onHome(function () {
+        dismiss();
+        activeRow = 'hub';
+        requestLand();
+        if (!rows.hub.length) load();
+        syncHaPolling();
+      });
     }
     if (typeof Glasshouse.onChanged === 'function') {
       Glasshouse.onChanged(load);
@@ -1352,6 +1434,7 @@ body{background:#050914 url(spectrum.jpg) center center/cover no-repeat}
           clearInterval(haTimer);
         } else if (!document.hidden) {
           startClock();
+          requestLand();
           load();
           wake();
         }
