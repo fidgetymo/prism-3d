@@ -1,0 +1,1447 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Prism 3D</title>
+<!--
+  Prism 3D: a WebGL 1 3D launcher for Glasshouse.
+  - Static spectrum backdrop behind the moving WebGL gallery
+  - Compact 1:1 3D glass tiles sized near native webOS icon resolution (130x130)
+    so icons stay razor-sharp, backed by 256x256 power-of-two mipmapped textures
+  - Subtle 3D architectural perspective floor plane with real parallax motion
+  - Strict ES5 for webOS 4+, zero per-frame allocations, no animation loop at rest or while covered
+-->
+<style>
+@font-face{font-family:Outfit;src:url('/assets/fonts/Outfit-Regular.ttf')}
+@font-face{font-family:Light;src:url('/assets/fonts/Outfit-Light.ttf')}
+@font-face{font-family:Manrope;src:url('/assets/fonts/Manrope-SemiBold.ttf')}
+*{margin:0;padding:0;box-sizing:border-box}
+html,body{width:100%;height:100%;overflow:hidden;color:#f7fbff;font-family:Manrope,sans-serif;-webkit-user-select:none;user-select:none}
+body{background:#050914 url(spectrum.jpg) center center/cover no-repeat}
+#gl{position:absolute;left:0;top:26%;width:100%;height:58%;display:block}
+#hud{position:absolute;left:0;top:0;right:0;bottom:0;pointer-events:none}
+#top{position:absolute;left:5.5vw;right:5.5vw;top:6.4vh}
+#tabs{position:absolute;top:1vh;pointer-events:auto;white-space:nowrap}
+.tab{display:inline-block;margin-right:2.5vw;padding:.85vh .12vw 1.5vh;color:#bdc6de;font-size:3.15vh;cursor:pointer}
+.tab svg{width:3.35vh;height:3.35vh;margin-right:.7vw;vertical-align:-.55vh;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+.tab.on,.tab:hover{color:white}
+.tab.on{position:relative}
+.tab.on:after{content:"";position:absolute;left:0;right:0;bottom:0;height:.38vh;border-radius:1vh;background:linear-gradient(90deg,#67edff,#aaacff,#f8b9fc);box-shadow:0 0 1.5vh #669dff}
+#clock-box{text-align:right}
+#clock{font:8.4vh/.96 Light,sans-serif;letter-spacing:-.04em}
+#date{margin-top:1.1vh;font-size:2.65vh;color:#d1d6ea}
+#caption{position:absolute;left:6vw;right:6vw;top:74%;text-align:center}
+#focus-title{font:6.7vh/1.12 Outfit,sans-serif;letter-spacing:-.02em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#focus-sub{margin-top:1.2vh;font-size:2.7vh;color:#c5cee4}
+#dots{position:absolute;left:0;right:0;bottom:6.5vh;text-align:center;line-height:0}
+.dot{display:inline-block;width:.88vh;height:.88vh;border-radius:1vh;background:#525e79;margin:0 .65vh}
+.dot.on{width:3.6vh;background:#abedff;box-shadow:0 0 1.4vh rgba(89,207,255,.6)}
+#error{position:absolute;left:5vw;bottom:1.6vh;font-size:2.4vh;color:#ffcfcb}
+#panel{display:none;position:absolute;top:0;left:0;width:100%;height:100%;background:rgba(3,6,18,.7)}
+.adjusting #panel{display:block}
+.adjusting #caption,.adjusting #dots{visibility:hidden}
+#level{height:.62vh;margin:2.6vh auto;width:26vw;background:#424c69;border-radius:1vh;position:relative}
+#level span{display:block;height:100%;border-radius:1vh;background:linear-gradient(90deg,#7d92fe,#92f2ff)}
+#level.warm{background:linear-gradient(90deg,#ffa459,#fff3dc,#bde3ff)}
+#level.warm span{background:transparent}
+#level span:after{content:"";float:right;width:1.6vh;height:1.6vh;margin:-.65vh -.92vh 0 0;border:.15vh solid #11203b;border-radius:50%;background:white}
+#card{position:absolute;left:28%;top:50%;-webkit-transform:translateY(-50%);transform:translateY(-50%);
+ width:44%;padding:3vw;text-align:center;background:linear-gradient(140deg,#292e49,#10152b);border:1px solid #7b93ba;border-radius:2vw}
+#device{font:2.6vw Outfit,sans-serif;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+#reading{margin-top:1vh;font:3.2vw Light,sans-serif;color:#aaefff;overflow-wrap:break-word}
+#detail,#field{font:1.7vw Manrope,sans-serif;color:#e0e1ef}
+#adjust{margin:3vh 0 1vh;padding-top:2.5vh;border-top:1px solid #565976}
+#panel button{border:0;cursor:pointer;color:#fff;font:1.55vw/5.5vh Manrope,sans-serif;margin:1vh .5vw 0;padding:0 1.3vw;border-radius:1vw;background:#374366;text-shadow:none;font-size:1.55vw}
+#panel button:hover{background:#505a80}
+#panel #confirm{background:#aaefff;color:#16182a}
+#panel #confirm:hover{background:#d8f9ff}
+#panel #less,#panel #more{font-size:2.5vw;width:5vw}
+#setting{display:inline-block;width:16vw;font:3vw Outfit,sans-serif}
+#actions{margin-top:2.4vh}
+</style>
+</head>
+<body>
+<canvas id="gl"></canvas>
+<div id="hud">
+  <div id="top">
+    <div id="tabs">
+      <div id="tab-hub" class="tab on"><svg viewBox="0 0 24 24"><path d="M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z"/></svg>Hub</div>
+      <div id="tab-ha" class="tab" style="display:none"><svg viewBox="0 0 24 24"><path d="M3 10l9-8 9 8v11h-6v-7H9v7H3z"/></svg>Home</div>
+    </div>
+    <div id="clock-box">
+      <div id="clock"></div>
+      <div id="date"></div>
+    </div>
+  </div>
+  <div id="caption">
+    <div id="focus-title"></div>
+    <div id="focus-sub"></div>
+  </div>
+  <div id="dots"></div>
+  <div id="error"></div>
+</div>
+<div id="panel">
+  <section id="card" role="dialog" aria-labelledby="device">
+    <h2 id="device"></h2>
+    <div id="reading"></div>
+    <div id="detail"></div>
+    <div id="adjust">
+      <div id="field"></div>
+      <button id="less">−</button><span id="setting"></span><button id="more">+</button>
+      <div id="level"><span></span></div>
+      <div><button id="alternate"></button></div>
+    </div>
+    <div id="actions"><button id="dismiss">Back</button><button id="confirm"></button></div>
+  </section>
+</div>
+<script>
+(function () {
+  var canvas = document.getElementById('gl');
+  var clockEl = document.getElementById('clock');
+  var dateEl = document.getElementById('date');
+  var titleEl = document.getElementById('focus-title');
+  var subEl = document.getElementById('focus-sub');
+  var dotsEl = document.getElementById('dots');
+  var errEl = document.getElementById('error');
+  var tabHubEl = document.getElementById('tab-hub');
+  var tabHaEl = document.getElementById('tab-ha');
+
+  var glOpts = { alpha: true, antialias: false, depth: false, stencil: false, preserveDrawingBuffer: false, powerPreference: 'high-performance' };
+  var gl = canvas.getContext('webgl', glOpts) || canvas.getContext('experimental-webgl', glOpts);
+  if (!gl) {
+    errEl.textContent = 'WebGL is not available on this TV.';
+    return;
+  }
+
+  // --- Zero-allocation 4x4 matrix math (column-major, ES5) ---
+  var mProj = new Float32Array(16);
+  var mView = new Float32Array(16);
+  var mVp   = new Float32Array(16);
+  var mCard = new Float32Array(16);
+  var mMvp  = new Float32Array(16);
+  var mTmp1 = new Float32Array(16);
+  var mTmp2 = new Float32Array(16);
+
+  function mat4Perspective(out, fovRad, aspect, near, far) {
+    var f = 1.0 / Math.tan(fovRad * 0.5);
+    var nf = 1.0 / (near - far);
+    out[0] = f / aspect; out[1] = 0; out[2] = 0; out[3] = 0;
+    out[4] = 0; out[5] = f; out[6] = 0; out[7] = 0;
+    out[8] = 0; out[9] = 0; out[10] = (far + near) * nf; out[11] = -1;
+    out[12] = 0; out[13] = 0; out[14] = (2 * far * near) * nf; out[15] = 0;
+  }
+  function mat4Mul(out, a, b) {
+    for (var col = 0; col < 4; col++) {
+      var o = col * 4;
+      var b0 = b[o], b1 = b[o + 1], b2 = b[o + 2], b3 = b[o + 3];
+      out[o]     = a[0] * b0 + a[4] * b1 + a[8]  * b2 + a[12] * b3;
+      out[o + 1] = a[1] * b0 + a[5] * b1 + a[9]  * b2 + a[13] * b3;
+      out[o + 2] = a[2] * b0 + a[6] * b1 + a[10] * b2 + a[14] * b3;
+      out[o + 3] = a[3] * b0 + a[7] * b1 + a[11] * b2 + a[15] * b3;
+    }
+  }
+  function mat4TRS(out, x, y, z, yaw, sx, sy) {
+    var c = Math.cos(yaw), s = Math.sin(yaw);
+    out[0] = c * sx;  out[1] = 0;  out[2] = -s * sx; out[3] = 0;
+    out[4] = 0;       out[5] = sy; out[6] = 0;       out[7] = 0;
+    out[8] = s;       out[9] = 0;  out[10] = c;      out[11] = 0;
+    out[12] = x;      out[13] = y; out[14] = z;      out[15] = 1;
+  }
+  function mat4RotXTrans(out, rx, tx, ty, tz) {
+    var c = Math.cos(rx), s = Math.sin(rx);
+    mTmp1[0] = 1; mTmp1[1] = 0; mTmp1[2] = 0; mTmp1[3] = 0;
+    mTmp1[4] = 0; mTmp1[5] = c; mTmp1[6] = s; mTmp1[7] = 0;
+    mTmp1[8] = 0; mTmp1[9] = -s; mTmp1[10] = c; mTmp1[11] = 0;
+    mTmp1[12] = 0; mTmp1[13] = 0; mTmp1[14] = 0; mTmp1[15] = 1;
+
+    mTmp2[0] = 1; mTmp2[1] = 0; mTmp2[2] = 0; mTmp2[3] = 0;
+    mTmp2[4] = 0; mTmp2[5] = 1; mTmp2[6] = 0; mTmp2[7] = 0;
+    mTmp2[8] = 0; mTmp2[9] = 0; mTmp2[10] = 1; mTmp2[11] = 0;
+    mTmp2[12] = tx; mTmp2[13] = ty; mTmp2[14] = tz; mTmp2[15] = 1;
+    mat4Mul(out, mTmp1, mTmp2);
+  }
+
+  function compileShader(type, src) {
+    var sh = gl.createShader(type);
+    gl.shaderSource(sh, src);
+    gl.compileShader(sh);
+    if (!gl.getShaderParameter(sh, gl.COMPILE_STATUS)) {
+      errEl.textContent = 'Shader error: ' + gl.getShaderInfoLog(sh);
+      return null;
+    }
+    return sh;
+  }
+  function createProgram(vsSrc, fsSrc) {
+    var vs = compileShader(gl.VERTEX_SHADER, vsSrc);
+    var fs = compileShader(gl.FRAGMENT_SHADER, fsSrc);
+    if (!vs || !fs) return null;
+    var prog = gl.createProgram();
+    gl.attachShader(prog, vs);
+    gl.attachShader(prog, fs);
+    gl.linkProgram(prog);
+    if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) {
+      errEl.textContent = 'Link error: ' + gl.getProgramInfoLog(prog);
+      return null;
+    }
+    return prog;
+  }
+
+  // --- Shaders ---
+  // 1. Subtle 3D architectural perspective grid (actual gl.LINES geometry: ~80x
+  // less GPU fill than a full-screen floor fragment shader!)
+  var gridProg = createProgram(
+    'attribute vec3 aPos; uniform mat4 uMvp; uniform float uShift; varying float vFade;' +
+    'void main(){' +
+    '  vec3 p = aPos; p.x -= uShift;' +
+    '  gl_Position = uMvp * vec4(p, 1.0);' +
+    '  float d = length(vec2(p.x * 0.16, (p.z + 1.4) * 0.18));' +
+    '  vFade = max(0.0, 1.0 - d);' +
+    '}',
+    'precision lowp float;' +
+    'varying float vFade;' +
+    'void main(){ float a = vFade * vFade * 0.13; gl_FragColor = vec4(1.0, 1.0, 1.0, a); }'
+  );
+
+  // 2. Compact 1:1 3D glass tile (no `discard` — avoids stalling mobile/TV tile GPUs)
+  var cardProg = createProgram(
+    'attribute vec3 aPos; attribute vec2 aUv;' +
+    'uniform mat4 uMvp;' +
+    'varying vec2 vUv;' +
+    'void main(){ vUv = aUv; gl_Position = uMvp * vec4(aPos, 1.0); }',
+    'precision mediump float;' +
+    'varying vec2 vUv;' +
+    'uniform sampler2D uTex;' +
+    'uniform float uFocus;' +
+    'uniform float uDim;' +
+    'uniform float uReflect;' +
+    'uniform float uSide;' +
+    'void main(){' +
+    '  if (uSide > 0.5) {' +
+    '    float shade = (0.12 + 0.24 * uFocus) * uDim;' +
+    '    gl_FragColor = vec4(shade, shade, shade, 0.92);' +
+    '    return;' +
+    '  }' +
+    '  vec2 q = abs(vUv - 0.5) - vec2(0.36, 0.36);' +
+    '  float d = length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - 0.14;' +
+    '  float mask = 1.0 - smoothstep(-0.006, 0.008, d);' +
+    '  vec3 col = texture2D(uTex, vUv).rgb * uDim;' +
+    '  float edge = smoothstep(-0.021, -0.009, d) * mask;' +
+    '  vec3 rim = mix(vec3(0.42,0.91,1.0), vec3(1.0,0.74,0.99), vUv.x);' +
+    '  col = mix(col, rim, edge * mix(0.25, 1.0, uFocus));' +
+    '  float alpha = mask * smoothstep(0.32,0.58,uDim);' +
+    '  if (uReflect > 0.5) {' +
+    '    float fade = smoothstep(0.56, 1.0, vUv.y);' +
+    '    alpha *= fade * fade * 0.31 * uDim;' +
+    '  }' +
+    '  gl_FragColor = vec4(col, alpha);' +
+    '}'
+  );
+
+  if (!gridProg || !cardProg) return;
+
+  // 3D floor grid geometry (gl.LINES) at y = -0.34
+  var floorY = -0.34;
+  var gridVerts = [];
+  for (var gx = -7; gx <= 7; gx++) {
+    var wx = gx * 1.0;
+    gridVerts.push(wx, floorY, 2.0, wx, floorY, -7.5);
+  }
+  for (var gz = 2; gz >= -7; gz--) {
+    var wz = gz * 1.0;
+    gridVerts.push(-7.5, floorY, wz, 7.5, floorY, wz);
+  }
+  var gridVertCount = gridVerts.length / 3;
+  var gridBuf = gl.createBuffer();
+  gl.bindBuffer(gl.ARRAY_BUFFER, gridBuf);
+  gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(gridVerts), gl.STATIC_DRAW);
+
+  // Compact 1:1 square tile (0.64 x 0.64) + real 3D side glass edges (depth = 0.05)
+  var hs = 0.32, hz = 0.05, hy = 0.24;
+  var cardBuf = gl.createBuffer();
+  gl.bindBuffer(gl.ARRAY_BUFFER, cardBuf);
+  gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([
+    // Front face (0..3)
+    -hs, -hs, 0,   0, 1,
+     hs, -hs, 0,   1, 1,
+    -hs,  hs, 0,   0, 0,
+     hs,  hs, 0,   1, 0,
+    // Left 3D edge (4..7)
+    -hs, -hy, -hz, 0, 1,
+    -hs, -hy,  0,  1, 1,
+    -hs,  hy, -hz, 0, 0,
+    -hs,  hy,  0,  1, 0,
+    // Right 3D edge (8..11)
+     hs, -hy,  0,  0, 1,
+     hs, -hy, -hz, 1, 1,
+     hs,  hy,  0,  0, 0,
+     hs,  hy, -hz, 1, 0
+  ]), gl.STATIC_DRAW);
+
+  var gridLoc = {
+    aPos: gl.getAttribLocation(gridProg, 'aPos'),
+    uMvp: gl.getUniformLocation(gridProg, 'uMvp'),
+    uShift: gl.getUniformLocation(gridProg, 'uShift')
+  };
+  var cardLoc = {
+    aPos: gl.getAttribLocation(cardProg, 'aPos'),
+    aUv: gl.getAttribLocation(cardProg, 'aUv'),
+    uMvp: gl.getUniformLocation(cardProg, 'uMvp'),
+    uTex: gl.getUniformLocation(cardProg, 'uTex'),
+    uFocus: gl.getUniformLocation(cardProg, 'uFocus'),
+    uDim: gl.getUniformLocation(cardProg, 'uDim'),
+    uReflect: gl.getUniformLocation(cardProg, 'uReflect'),
+    uSide: gl.getUniformLocation(cardProg, 'uSide')
+  };
+
+  // --- 256x256 Power-of-Two Texture Painter (enables WebGL 1 hardware mipmaps!) ---
+  // webOS app icons are typically 130x130; drawing them at ~140px inside a crisp
+  // 256x256 glass tile avoids upscaling blur while keeping the card sleek and sharp.
+  var texCanvas = document.createElement('canvas');
+  texCanvas.width = 256;
+  texCanvas.height = 256;
+  var tctx = texCanvas.getContext('2d');
+
+  // 512x512 canvas for procedural vector/text cards (HA entities, HDMI badges) so
+  // typography renders razor-sharp on 1080p TVs while app icons stay 1:1 at 256x256.
+  var hiCanvas = document.createElement('canvas');
+  hiCanvas.width = 512;
+  hiCanvas.height = 512;
+  var hctx = hiCanvas.getContext('2d');
+
+  var probeCanvas = document.createElement('canvas');
+  probeCanvas.width = 64;
+  probeCanvas.height = 64;
+  var pctx = probeCanvas.getContext('2d');
+
+  var glyphCanvas = document.createElement('canvas');
+  glyphCanvas.width = 160;
+  glyphCanvas.height = 160;
+  var gctx = glyphCanvas.getContext('2d');
+
+  function analyzeIcon(img) {
+    var res = { darkSilhouette: false, edgeColor: null };
+    try {
+      pctx.clearRect(0, 0, 64, 64);
+      pctx.drawImage(img, 0, 0, 64, 64);
+      var d = pctx.getImageData(0, 0, 64, 64).data;
+
+      // Sample corners to see if the icon has a solid colour background we can softly echo
+      var corners = [
+        (3 * 64 + 3) * 4, (3 * 64 + 60) * 4,
+        (60 * 64 + 3) * 4, (60 * 64 + 60) * 4
+      ];
+      var cr = 0, cg = 0, cb = 0, cn = 0;
+      for (var c = 0; c < corners.length; c++) {
+        var idx = corners[c];
+        if (d[idx + 3] > 210) { cr += d[idx]; cg += d[idx + 1]; cb += d[idx + 2]; cn++; }
+      }
+      if (cn >= 3) {
+        res.edgeColor = [Math.round(cr / cn), Math.round(cg / cn), Math.round(cb / cn)];
+      }
+
+      // Check if it's an all-black transparent silhouette (like AirPlay)
+      if (!res.edgeColor) {
+        var opaque = 0, transparent = 0, maxLum = 0;
+        for (var i = 0; i < d.length; i += 16) {
+          var a = d[i + 3];
+          if (a < 20) { transparent++; continue; }
+          opaque++;
+          var lum = (0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2]) / 255;
+          if (lum > maxLum) maxLum = lum;
+        }
+        res.darkSilhouette = opaque > 10 && transparent > 10 && maxLum < 0.25;
+      }
+    } catch (e) {}
+    return res;
+  }
+
+  function roundedRectPath(ctx, x, y, w, h, r) {
+    ctx.beginPath();
+    ctx.moveTo(x + r, y);
+    ctx.lineTo(x + w - r, y);
+    ctx.quadraticCurveTo(x + w, y, x + w, y + r);
+    ctx.lineTo(x + w, y + h - r);
+    ctx.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
+    ctx.lineTo(x + r, y + h);
+    ctx.quadraticCurveTo(x, y + h, x, y + h - r);
+    ctx.lineTo(x, y + r);
+    ctx.quadraticCurveTo(x, y, x + r, y);
+    ctx.closePath();
+  }
+
+  function fitText(ctx, text, maxWidth, fontWeight, maxPx, minPx, family) {
+    var orig = String(text || '');
+    var str = orig;
+    var px = maxPx;
+    while (px > minPx) {
+      ctx.font = fontWeight + ' ' + px + 'px ' + family;
+      if (ctx.measureText(str).width <= maxWidth) return { text: str, px: px };
+      px -= 2;
+    }
+    ctx.font = fontWeight + ' ' + minPx + 'px ' + family;
+    if (ctx.measureText(str).width <= maxWidth) return { text: str, px: minPx };
+    while (str.length > 1 && ctx.measureText(str + '\u2026').width > maxWidth) {
+      str = str.slice(0, -1);
+    }
+    return { text: str + '\u2026', px: minPx };
+  }
+
+  function inputHdmiPort(item) {
+    if (!item || item.kind !== 'input') return 0;
+    var meta = item.entity;
+    if (meta && meta.port > 0) return meta.port;
+    if (/hdmi[\s:_-]*([0-9]+)/i.test(item.id || '')) return parseInt(RegExp.$1, 10) || 0;
+    if (/hdmi[\s:_-]*([0-9]+)/i.test(item.title || '')) return parseInt(RegExp.$1, 10) || 0;
+    return 0;
+  }
+
+  function paintInputCard(ctx, item) {
+    var s = 256;
+    var meta = item.entity || {};
+    var hdmiPort = inputHdmiPort(item);
+    var id = String(item.id || '').toLowerCase();
+    var title = String(item.title || '');
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+
+    if (hdmiPort > 0) {
+      var isGeneric = /^\s*hdmi\s*[0-9]+\s*$/i.test(title);
+      ctx.fillStyle = 'rgba(255,255,255,0.58)';
+      ctx.font = '600 ' + (isGeneric ? '32px' : '28px') + ' Manrope, sans-serif';
+      ctx.fillText('HDMI', s * 0.5, isGeneric ? 82 : 58);
+
+      ctx.fillStyle = 'rgba(255,255,255,0.96)';
+      ctx.font = '300 ' + (isGeneric ? '104px' : '88px') + ' Outfit, sans-serif';
+      ctx.fillText(String(hdmiPort), s * 0.5, isGeneric ? 162 : 132);
+
+      if (!isGeneric && title) {
+        var fit = fitText(ctx, title, 218, '500', 28, 20, 'Manrope, sans-serif');
+        ctx.fillStyle = 'rgba(255,255,255,0.72)';
+        ctx.font = '500 ' + fit.px + 'px Manrope, sans-serif';
+        ctx.fillText(fit.text, s * 0.5, 212);
+      }
+      return;
+    }
+
+    ctx.strokeStyle = 'rgba(255,255,255,0.88)';
+    ctx.fillStyle = 'rgba(255,255,255,0.88)';
+    ctx.lineWidth = 4.5;
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+
+    if (meta.tuner || id === 'tv' || /^tv$/i.test(title)) {
+      roundedRectPath(ctx, 76, 56, 104, 68, 10);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(104, 138); ctx.lineTo(152, 138);
+      ctx.moveTo(128, 124); ctx.lineTo(128, 138);
+      ctx.stroke();
+      ctx.fillStyle = 'rgba(255,255,255,0.94)';
+      ctx.font = '400 42px Outfit, sans-serif';
+      ctx.fillText('TV', s * 0.5, 196);
+    } else if (id === 'airplay' || /airplay/i.test(title)) {
+      ctx.beginPath();
+      ctx.moveTo(92, 122); ctx.lineTo(76, 122); ctx.lineTo(76, 60);
+      ctx.lineTo(180, 60); ctx.lineTo(180, 122); ctx.lineTo(164, 122);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(128, 108); ctx.lineTo(152, 140); ctx.lineTo(104, 140); ctx.closePath();
+      ctx.fill();
+      ctx.fillStyle = 'rgba(255,255,255,0.86)';
+      ctx.font = '500 30px Manrope, sans-serif';
+      ctx.fillText('AirPlay', s * 0.5, 198);
+    } else if (id === 'allinputs') {
+      roundedRectPath(ctx, 84, 58, 36, 36, 8); ctx.stroke();
+      roundedRectPath(ctx, 136, 58, 36, 36, 8); ctx.stroke();
+      roundedRectPath(ctx, 84, 110, 36, 36, 8); ctx.stroke();
+      roundedRectPath(ctx, 136, 110, 36, 36, 8); ctx.stroke();
+      var fitAll = fitText(ctx, title || 'Inputs', 218, '500', 28, 20, 'Manrope, sans-serif');
+      ctx.fillStyle = 'rgba(255,255,255,0.86)';
+      ctx.font = '500 ' + fitAll.px + 'px Manrope, sans-serif';
+      ctx.fillText(fitAll.text, s * 0.5, 198);
+    } else {
+      var fitOther = fitText(ctx, title || 'Input', 214, '400', 52, 26, 'Outfit, sans-serif');
+      ctx.fillStyle = 'rgba(255,255,255,0.92)';
+      ctx.font = '400 ' + fitOther.px + 'px Outfit, sans-serif';
+      ctx.fillText(fitOther.text, s * 0.5, s * 0.5);
+    }
+  }
+
+  function paintCardTexture(item, img) {
+    var s = 256;
+    var useHi = item.kind === 'ha' || !img;
+    var srcCanvas = useHi ? hiCanvas : texCanvas;
+    var ctx = useHi ? hctx : tctx;
+    ctx.setTransform(useHi ? 2 : 1, 0, 0, useHi ? 2 : 1, 0, 0);
+    var info = img ? analyzeIcon(img) : { darkSilhouette: false, edgeColor: null };
+
+    // Sleek dark glass base (if the icon has a solid colour plate, subtly tint the card
+    // with a dark muted version of it so the icon integrates seamlessly instead of looking pasted on)
+    var bg = ctx.createLinearGradient(0, 0, 180, s);
+    if (info.edgeColor) {
+      var ec = info.edgeColor;
+      bg.addColorStop(0, 'rgb(' + Math.round(18 + ec[0] * 0.24) + ',' + Math.round(18 + ec[1] * 0.24) + ',' + Math.round(18 + ec[2] * 0.24) + ')');
+      bg.addColorStop(1, 'rgb(' + Math.round(10 + ec[0] * 0.10) + ',' + Math.round(10 + ec[1] * 0.10) + ',' + Math.round(10 + ec[2] * 0.10) + ')');
+    } else {
+      bg.addColorStop(0, '#303958');
+      bg.addColorStop(1, '#101423');
+    }
+    ctx.fillStyle = bg;
+    ctx.fillRect(0, 0, s, s);
+
+    if (item.kind === 'ha') {
+      paintHaCard(ctx, item);
+    } else if (img) {
+      var iw = img.naturalWidth || img.width || 130;
+      var ih = img.naturalHeight || img.height || 130;
+      // Never upscale tiny 130px icons more than ~1.15x so they remain razor-sharp
+      var maxDim = Math.min(168, Math.round(Math.max(iw, ih) * 1.15));
+      var sc = Math.min(maxDim / iw, maxDim / ih);
+      var dw = Math.round(iw * sc), dh = Math.round(ih * sc);
+      var dx = Math.round((s - dw) * 0.5), dy = Math.round((s - dh) * 0.5);
+
+      if (info.darkSilhouette) {
+        gctx.clearRect(0, 0, 160, 160);
+        var scG = Math.min(132 / iw, 132 / ih);
+        var gw = Math.round(iw * scG), gh = Math.round(ih * scG);
+        gctx.drawImage(img, Math.round((160 - gw) * 0.5), Math.round((160 - gh) * 0.5), gw, gh);
+        try {
+          var gd = gctx.getImageData(0, 0, 160, 160);
+          var px = gd.data;
+          for (var k = 0; k < px.length; k += 4) {
+            if (px[k + 3] > 0) { px[k] = 240; px[k + 1] = 240; px[k + 2] = 240; }
+          }
+          gctx.putImageData(gd, 0, 0);
+        } catch (e) {}
+        ctx.drawImage(glyphCanvas, Math.round((s - 160) * 0.5), Math.round((s - 160) * 0.5));
+      } else {
+        // Clip square app icons to a clean rounded icon badge inside the glass tile
+        ctx.save();
+        if (info.edgeColor) {
+          roundedRectPath(ctx, dx, dy, dw, dh, Math.round(Math.min(dw, dh) * 0.22));
+          ctx.clip();
+        }
+        ctx.drawImage(img, dx, dy, dw, dh);
+        ctx.restore();
+      }
+    } else if (item.kind === 'input') {
+      paintInputCard(ctx, item);
+    } else if (item.kind === 'lghome') {
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillStyle = 'rgba(255,255,255,0.94)';
+      ctx.font = '300 76px Outfit, sans-serif';
+      ctx.fillText('LG', s * 0.5, 112);
+      ctx.fillStyle = 'rgba(255,255,255,0.62)';
+      ctx.font = '500 28px Manrope, sans-serif';
+      ctx.fillText('Home', s * 0.5, 186);
+    } else {
+      ctx.strokeStyle = 'rgba(255,255,255,0.22)';
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      ctx.arc(s * 0.5, s * 0.5, 68, 0, Math.PI * 2);
+      ctx.stroke();
+
+      var glyph = (item.title || '?').slice(0, 2).toUpperCase();
+      ctx.fillStyle = 'rgba(255,255,255,0.92)';
+      ctx.font = '300 56px Outfit, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(glyph, s * 0.5, s * 0.5 + 2);
+    }
+
+    // Bake the reflected studio lights into each texture once.
+    var light = ctx.createLinearGradient(0, 0, s, s);
+    light.addColorStop(0, 'rgba(133,207,255,.25)');
+    light.addColorStop(.35, 'rgba(106,152,255,.02)');
+    light.addColorStop(.75, 'rgba(176,127,255,.03)');
+    light.addColorStop(1, 'rgba(231,152,255,.20)');
+    ctx.fillStyle = light;
+    ctx.fillRect(0, 0, s, s);
+
+    // Subtle top specular glass reflection
+    var sheen = ctx.createLinearGradient(0, 0, 0, 96);
+    sheen.addColorStop(0, 'rgba(255,255,255,0.09)');
+    sheen.addColorStop(1, 'rgba(255,255,255,0.0)');
+    ctx.fillStyle = sheen;
+    ctx.fillRect(0, 0, s, 96);
+
+    if (!item.tex) item.tex = gl.createTexture();
+    gl.bindTexture(gl.TEXTURE_2D, item.tex);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, srcCanvas);
+    gl.generateMipmap(gl.TEXTURE_2D);
+    wake();
+  }
+
+  function drawHaGlyph(ctx, ent, bright) {
+    var domain = (ent && ent.domain) || '';
+    var dc = (ent && ent.deviceClass) || '';
+    var cx = 128, cy = 68;
+    ctx.strokeStyle = bright ? 'rgba(255,255,255,0.95)' : 'rgba(255,255,255,0.52)';
+    ctx.fillStyle = bright ? 'rgba(255,255,255,0.95)' : 'rgba(255,255,255,0.52)';
+    ctx.lineWidth = 4.5;
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    ctx.beginPath();
+    if (domain === 'light') {
+      ctx.arc(cx, cy - 6, 22, Math.PI * 0.78, Math.PI * 0.22, false);
+      ctx.moveTo(cx - 10, cy + 17); ctx.lineTo(cx + 10, cy + 17);
+      ctx.moveTo(cx - 8, cy + 25); ctx.lineTo(cx + 8, cy + 25);
+      ctx.stroke();
+      if (ent && ent.active) {
+        ctx.beginPath();
+        ctx.arc(cx, cy - 6, 8, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    } else if (domain === 'climate' || (domain === 'sensor' && (dc === 'temperature' || /\u00b0/.test(ent.valueText || '')))) {
+      ctx.moveTo(cx, cy - 26); ctx.lineTo(cx, cy + 10);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(cx, cy + 16, 11, 0, Math.PI * 2);
+      ctx.stroke();
+    } else if (domain === 'sensor' && dc === 'humidity') {
+      ctx.moveTo(cx, cy - 26);
+      ctx.quadraticCurveTo(cx + 22, cy + 2, cx + 18, cy + 14);
+      ctx.arc(cx, cy + 12, 18, 0.12, Math.PI - 0.12, false);
+      ctx.quadraticCurveTo(cx - 22, cy + 2, cx, cy - 26);
+      ctx.stroke();
+    } else if (domain === 'sensor' && (dc === 'power' || dc === 'energy')) {
+      ctx.moveTo(cx + 4, cy - 26); ctx.lineTo(cx - 14, cy + 4); ctx.lineTo(cx + 1, cy + 4);
+      ctx.lineTo(cx - 5, cy + 26); ctx.lineTo(cx + 14, cy - 4); ctx.lineTo(cx - 1, cy - 4);
+      ctx.closePath();
+      ctx.stroke();
+    } else if (domain === 'sensor' || domain === 'binary_sensor') {
+      ctx.arc(cx, cy, 20, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(cx, cy, 7, 0, Math.PI * 2);
+      ctx.fill();
+    } else if (domain === 'scene' || domain === 'script' || domain === 'button' || domain === 'input_button') {
+      ctx.moveTo(cx, cy - 24); ctx.lineTo(cx + 6, cy - 6); ctx.lineTo(cx + 24, cy);
+      ctx.lineTo(cx + 6, cy + 6); ctx.lineTo(cx, cy + 24); ctx.lineTo(cx - 6, cy + 6);
+      ctx.lineTo(cx - 24, cy); ctx.lineTo(cx - 6, cy - 6); ctx.closePath();
+      ctx.stroke();
+    } else if (domain === 'camera') {
+      roundedRectPath(ctx, cx - 29, cy - 20, 58, 40, 8);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(cx, cy, 11, 0, Math.PI * 2);
+      ctx.stroke();
+    } else if (domain === 'lock') {
+      ctx.rect(cx - 17, cy - 3, 34, 26);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(cx, cy - 3, 11, Math.PI, 0, false);
+      ctx.stroke();
+    } else {
+      ctx.arc(cx, cy + 2, 20, -Math.PI * 0.28, Math.PI * 1.28, false);
+      ctx.moveTo(cx, cy - 22); ctx.lineTo(cx, cy + 2);
+      ctx.stroke();
+    }
+  }
+
+  function haPrimaryValue(ent, on) {
+    var domain = (ent && ent.domain) || '';
+    if (domain === 'light' || domain === 'switch' || domain === 'fan') {
+      if (!on) return 'Off';
+      if (typeof ent.pct === 'number' && ent.pct > 0) return Math.round(ent.pct) + '%';
+      return 'On';
+    }
+    if (domain === 'climate' && typeof ent.currentTemp === 'number') {
+      return ent.currentTemp.toFixed(1) + (ent.tempUnit || '\u00b0');
+    }
+    if (domain === 'camera') return 'View';
+    var raw = ent.valueText || (ent.state ? String(ent.state) : '');
+    if (domain === 'sensor') {
+      raw = raw.replace(/\s+\u00b0/g, '\u00b0').replace(/\.0\s*%$/, '%').replace(/\s+%$/, '%');
+    }
+    return raw;
+  }
+
+  function paintHaCard(ctx, item) {
+    var s = 256;
+    var ent = item.entity || {};
+    var on = !!ent.active;
+    var isReading = !!ent.readOnly;
+    var bright = on || isReading;
+
+    // Active devices pick up the cool light from the left.
+    var bg = ctx.createLinearGradient(0, 0, 180, s);
+    if (on) {
+      bg.addColorStop(0, '#2c6074');
+      bg.addColorStop(1, '#162041');
+    } else {
+      bg.addColorStop(0, '#272f4b');
+      bg.addColorStop(1, '#101423');
+    }
+    ctx.fillStyle = bg;
+    ctx.fillRect(0, 0, s, s);
+
+    if (on) {
+      var glow = ctx.createRadialGradient(128, 84, 6, 128, 84, 124);
+      glow.addColorStop(0, 'rgba(255,255,255,0.20)');
+      glow.addColorStop(1, 'rgba(255,255,255,0.0)');
+      ctx.fillStyle = glow;
+      ctx.fillRect(0, 0, s, s);
+    }
+
+    // Top-right state indicator dot (for controllable entities)
+    if (!isReading) {
+      ctx.beginPath();
+      ctx.arc(s - 28, 28, 7, 0, Math.PI * 2);
+      ctx.fillStyle = on ? '#87faff' : 'rgba(255,255,255,0.22)';
+      ctx.fill();
+    }
+
+    drawHaGlyph(ctx, ent, bright);
+
+    // Large, readable primary value in the centre of the tile
+    var val = haPrimaryValue(ent, on);
+    var valFit = fitText(ctx, val, 220, '400', 54, 30, 'Outfit, sans-serif');
+    ctx.fillStyle = bright ? 'rgba(255,255,255,0.96)' : 'rgba(255,255,255,0.66)';
+    ctx.font = '400 ' + valFit.px + 'px Outfit, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(valFit.text, s * 0.5, 152);
+
+    // Clear entity label along the bottom of the tile
+    var nameFit = fitText(ctx, item.title || '', 220, '500', 27, 20, 'Manrope, sans-serif');
+    ctx.fillStyle = bright ? 'rgba(255,255,255,0.74)' : 'rgba(255,255,255,0.54)';
+    ctx.font = '500 ' + nameFit.px + 'px Manrope, sans-serif';
+    ctx.fillText(nameFit.text, s * 0.5, 214);
+  }
+
+  function makeItem(kind, id, title, icon, openFn, extra) {
+    var item = { kind: kind, id: id, title: title, icon: icon || '', open: openFn, tex: null, entity: extra || null };
+    paintCardTexture(item, null);
+    if (icon) {
+      var img = new Image();
+      img.onload = function () { paintCardTexture(item, img); };
+      img.src = icon;
+    }
+    return item;
+  }
+
+  // --- State ---
+  var rows = { hub: [], ha: [] };
+  var rowIndex = { hub: 0, ha: 0 };
+  var activeRow = 'hub';
+  var weatherText = '';
+  var haTimer = null;
+  var weatherTimer = null;
+  var focusedIndex = 0;
+  var scrollPos = 0;
+  var scrollVel = 0;
+  var covered = !!(window.Glasshouse && Glasshouse.isCovered && Glasshouse.isCovered());
+  var rafId = 0;
+  var lastTs = 0;
+  var dotEls = [];
+
+  function currentList() { return rows[activeRow] || []; }
+
+  function rebuildDots() {
+    var list = currentList();
+    var n = Math.min(list.length, 24);
+    while (dotEls.length > n) dotsEl.removeChild(dotEls.pop());
+    while (dotEls.length < n) {
+      var d = document.createElement('div');
+      d.className = 'dot';
+      dotsEl.appendChild(d);
+      dotEls.push(d);
+    }
+  }
+
+  function availableRows() {
+    var out = [];
+    if (rows.hub.length) out.push('hub');
+    if (rows.ha.length) out.push('ha');
+    return out;
+  }
+
+  function shownOnHome(item) {
+    return item && !item.hidden && !item.folder;
+  }
+
+  function updateHud() {
+    tabHubEl.className = activeRow === 'hub' ? 'tab on' : 'tab';
+    tabHubEl.style.display = rows.hub.length ? '' : 'none';
+    tabHaEl.className = activeRow === 'ha' ? 'tab on' : 'tab';
+    tabHaEl.style.display = rows.ha.length ? '' : 'none';
+    var list = currentList();
+    var it = list[focusedIndex];
+    titleEl.textContent = it ? it.title : '';
+    errEl.textContent = '';
+    if (it && it.kind === 'ha' && it.entity) {
+      var parts = [];
+      var stTxt = it.entity.valueText || it.entity.state || '';
+      if (stTxt) parts.push(stTxt);
+      if (it.entity.subText) parts.push(it.entity.subText);
+      if (dimmer(it.entity)) parts.push('Hold OK to adjust');
+      subEl.textContent = parts.join(' \u00b7 ');
+    } else if (it && it.kind === 'input') {
+      var port = inputHdmiPort(it);
+      var showPort = port > 0 && !/hdmi/i.test(it.title || '');
+      subEl.textContent = (showPort ? ('HDMI ' + port + ' \u00b7 ') : '') + (focusedIndex + 1) + ' / ' + list.length;
+    } else {
+      subEl.textContent = it ? ((focusedIndex + 1) + ' / ' + list.length) : '';
+    }
+    var mark = Math.round(focusedIndex * (dotEls.length - 1) / Math.max(1, list.length - 1));
+    for (var i = 0; i < dotEls.length; i++) {
+      var name = i === mark ? 'dot on' : 'dot';
+      if (dotEls[i].className !== name) dotEls[i].className = name;
+    }
+  }
+
+  function focusTo(idx, snap) {
+    var list = currentList();
+    if (!list.length) {
+      focusedIndex = 0; scrollPos = 0; scrollVel = 0;
+      updateHud(); wake(); return;
+    }
+    var next = Math.max(0, Math.min(list.length - 1, idx));
+    if (next === focusedIndex && !snap) return;
+    focusedIndex = next;
+    if (snap) { scrollPos = focusedIndex; scrollVel = 0; }
+    updateHud();
+    wake();
+  }
+
+  function switchRow(rowName) {
+    cancelPress();
+    if (activeRow === rowName || !rows[rowName] || !rows[rowName].length) return;
+    rowIndex[activeRow] = focusedIndex;
+    activeRow = rowName;
+    rebuildDots();
+    focusTo(rowIndex[activeRow] || 0, true);
+    syncHaPolling();
+  }
+
+  function stepRow(delta) {
+    var avail = availableRows();
+    if (avail.length < 2) return;
+    var cur = avail.indexOf(activeRow);
+    var next = cur + delta;
+    if (next < 0) next = 0;
+    if (next >= avail.length) next = avail.length - 1;
+    if (next !== cur) switchRow(avail[next]);
+  }
+
+  // --- Camera & Resize (native viewport 1:1 pixels, no 720p upscale blur) ---
+  var vpWidth = 1920, vpHeight = 1080;
+  function updateCamera() {
+    var aspect = vpWidth / vpHeight;
+    mat4Perspective(mProj, 34 * Math.PI / 180, aspect, 0.1, 35.0);
+    // Cancel the vertical shift from the 0.05 rad camera pitch so the focused
+    // tile sits dead-center on screen while keeping the 3D floor perspective.
+    mat4RotXTrans(mView, 0.05, 0, -0.32, -5.8);
+    mat4Mul(mVp, mProj, mView);
+  }
+  function resize() {
+    // Keep 1:1 CSS pixels (capped at 1920x1080) to avoid 4x Retina/4K overdraw lag
+    var w = Math.min(1920, Math.max(1, Math.round(window.innerWidth)));
+    var h = Math.min(1080, Math.max(1, Math.round(window.innerHeight)));
+    vpWidth = w;
+    vpHeight = h;
+    canvas.width = vpWidth;
+    // Keep the camera's full projection but only composite the strip
+    // occupied by the gallery and its floor reflections.
+    canvas.height = Math.round(vpHeight * 0.58);
+    gl.viewport(0, -Math.round(vpHeight * 0.16), vpWidth, vpHeight);
+    updateCamera();
+    wake();
+  }
+  window.addEventListener('resize', resize);
+  resize();
+
+  // --- Render loop (pauses at rest and when covered or hidden) ---
+  function wake() {
+    if (covered || document.hidden) return;
+    if (!rafId) {
+      lastTs = 0;
+      rafId = requestAnimationFrame(frame);
+    }
+  }
+  function sleep() {
+    dismiss();
+    if (rafId) {
+      cancelAnimationFrame(rafId);
+      rafId = 0;
+    }
+  }
+
+  var drawOrder = [], visibleCount = 0;
+  for (var oi = 0; oi < 15; oi++) drawOrder.push({ idx: 0, rel: 0, dist: 0 });
+
+  function frame(ts) {
+    rafId = 0;
+    if (covered || document.hidden) return;
+    var dt = lastTs ? Math.min(0.05, (ts - lastTs) * 0.001) : 0.016;
+    lastTs = ts;
+
+    var target = focusedIndex;
+    var diff = target - scrollPos;
+    var acc = diff * 230.0 - scrollVel * 30.5;
+    scrollVel += acc * dt;
+    scrollPos += scrollVel * dt;
+
+    renderScene();
+
+    if (Math.abs(diff) > 0.0005 || Math.abs(scrollVel) > 0.001) {
+      rafId = requestAnimationFrame(frame);
+    } else {
+      scrollPos = target;
+      scrollVel = 0;
+      renderScene();
+    }
+  }
+
+  function renderScene() {
+    gl.clearColor(0.0, 0.0, 0.0, 0.0);
+    gl.clear(gl.COLOR_BUFFER_BIT);
+
+    // 1. 3D architectural perspective floor grid (gl.LINES, negligible GPU fill)
+    gl.enable(gl.BLEND);
+    gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+    gl.useProgram(gridProg);
+    if (cardLoc.aUv >= 0 && cardLoc.aUv !== gridLoc.aPos) {
+      gl.disableVertexAttribArray(cardLoc.aUv);
+    }
+    gl.bindBuffer(gl.ARRAY_BUFFER, gridBuf);
+    gl.enableVertexAttribArray(gridLoc.aPos);
+    gl.vertexAttribPointer(gridLoc.aPos, 3, gl.FLOAT, false, 0, 0);
+    gl.uniformMatrix4fv(gridLoc.uMvp, false, mVp);
+    var gridShift = (scrollPos * 0.42) % 1.0;
+    gl.uniform1f(gridLoc.uShift, gridShift);
+    gl.drawArrays(gl.LINES, 0, gridVertCount);
+
+    // 2. Curved 3D carousel of compact 1:1 extruded glass tiles (up to 9 visible)
+    var list = currentList();
+    visibleCount = 0;
+    if (!list.length) return;
+
+    var center = Math.round(scrollPos);
+    var lo = Math.max(0, center - 4);
+    var hi = Math.min(list.length - 1, center + 4);
+    var count = 0;
+    for (var i = lo; i <= hi && count < drawOrder.length; i++) {
+      var rel = i - scrollPos;
+      if (rel < -4.4 || rel > 4.4) continue;
+      var slot = drawOrder[count++];
+      slot.idx = i;
+      slot.rel = rel;
+      slot.dist = rel < 0 ? -rel : rel;
+    }
+    visibleCount = count;
+    for (var a = 1; a < count; a++) {
+      var cur = drawOrder[a], b = a - 1;
+      while (b >= 0 && drawOrder[b].dist < cur.dist) {
+        drawOrder[b + 1] = drawOrder[b];
+        b--;
+      }
+      drawOrder[b + 1] = cur;
+    }
+
+    gl.enable(gl.BLEND);
+    gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+    gl.useProgram(cardProg);
+    gl.bindBuffer(gl.ARRAY_BUFFER, cardBuf);
+    gl.enableVertexAttribArray(cardLoc.aPos);
+    gl.enableVertexAttribArray(cardLoc.aUv);
+    gl.vertexAttribPointer(cardLoc.aPos, 3, gl.FLOAT, false, 20, 0);
+    gl.vertexAttribPointer(cardLoc.aUv, 2, gl.FLOAT, false, 20, 12);
+    gl.uniform1i(cardLoc.uTex, 0);
+    gl.activeTexture(gl.TEXTURE0);
+
+    var velLean = Math.max(-0.14, Math.min(0.14, -scrollVel * 0.02));
+
+    for (var k = 0; k < count; k++) {
+      var e = drawOrder[k];
+      var item = list[e.idx];
+      if (!item || !item.tex) continue;
+
+      var r = e.rel;
+      var ad = e.dist;
+      var focus = Math.max(0, 1.0 - ad * 1.15);
+      focus = focus * focus * (3 - 2 * focus);
+
+      // Compact 3D arc: focused tile sits forward & lifted above the floor
+      var x = r * 0.89;
+      var z = -ad * ad * 0.115 + focus * 0.58;
+      var y = 0.06 + focus * 0.10;
+      var yaw = -Math.max(-0.52, Math.min(0.52, r * 0.20)) + velLean;
+      var sc = 0.93 + focus * 0.33;
+      var dim = Math.max(0.26, 1.0 - ad * 0.145);
+
+      gl.bindTexture(gl.TEXTURE_2D, item.tex);
+      gl.uniform1f(cardLoc.uFocus, focus);
+      gl.uniform1f(cardLoc.uDim, dim);
+
+      // Floor reflection (only for near cards where it's visible)
+      if (ad < 2.6) {
+        mat4TRS(mCard, x, 2 * floorY - y, z, yaw, sc, -sc);
+        mat4Mul(mMvp, mVp, mCard);
+        gl.uniformMatrix4fv(cardLoc.uMvp, false, mMvp);
+        gl.uniform1f(cardLoc.uReflect, 1.0);
+        gl.uniform1f(cardLoc.uSide, 0.0);
+        gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+      }
+
+      // 3D glass tile (side thickness edge + front face)
+      mat4TRS(mCard, x, y, z, yaw, sc, sc);
+      mat4Mul(mMvp, mVp, mCard);
+      gl.uniformMatrix4fv(cardLoc.uMvp, false, mMvp);
+      var w = mMvp[15];
+      e.left = (mMvp[12] - hs * mMvp[0]) / (w - hs * mMvp[3]);
+      e.right = (mMvp[12] + hs * mMvp[0]) / (w + hs * mMvp[3]);
+      e.bottom = (mMvp[13] - hs * mMvp[5]) / (w - hs * mMvp[7]);
+      e.top = (mMvp[13] + hs * mMvp[5]) / (w + hs * mMvp[7]);
+      gl.uniform1f(cardLoc.uReflect, 0.0);
+      if (yaw > 0.02) {
+        gl.uniform1f(cardLoc.uSide, 1.0);
+        gl.drawArrays(gl.TRIANGLE_STRIP, 8, 4);
+      } else if (yaw < -0.02) {
+        gl.uniform1f(cardLoc.uSide, 1.0);
+        gl.drawArrays(gl.TRIANGLE_STRIP, 4, 4);
+      }
+      gl.uniform1f(cardLoc.uSide, 0.0);
+      gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+    }
+  }
+
+  // --- Data loading ---
+  function disposeRow(list) {
+    for (var i = 0; i < list.length; i++) {
+      if (list[i].tex) gl.deleteTexture(list[i].tex);
+    }
+  }
+
+  function opener(kind, id) {
+    return function () {
+      if (window.Glasshouse && typeof Glasshouse.open === 'function') {
+        Glasshouse.open(kind, id, function (err) {
+          errEl.textContent = err ? err.message : '';
+        });
+      }
+    };
+  }
+
+  function applyCatalogue(cat) {
+    var keep = null;
+    if (activeRow === 'hub' && rows.hub[focusedIndex]) {
+      keep = rows.hub[focusedIndex].kind + ':' + rows.hub[focusedIndex].id;
+    }
+    disposeRow(rows.hub);
+    var nextHub = [];
+    var inputs = (cat && cat.inputs) || [];
+    for (var j = 0; j < inputs.length; j++) {
+      var d = inputs[j];
+      if (shownOnHome(d)) nextHub.push(makeItem('input', d.id, d.title, d.icon || '', opener('input', d.id), d));
+    }
+    var apps = (cat && cat.apps) || [];
+    for (var i = 0; i < apps.length; i++) {
+      var a = apps[i];
+      if (!shownOnHome(a)) continue;
+      if (a.id === 'lg-home') {
+        nextHub.push(makeItem('lghome', 'lg-home', a.title || 'LG Home', a.icon || '', function () {
+          if (window.Glasshouse && typeof Glasshouse.lgHome === 'function') Glasshouse.lgHome();
+        }));
+      } else {
+        nextHub.push(makeItem('app', a.id, a.title, a.icon, opener('app', a.id)));
+      }
+    }
+    rows.hub = nextHub;
+    if (!rows[activeRow].length) activeRow = rows.hub.length ? 'hub' : 'ha';
+    var nextIndex = 0;
+    if (keep) {
+      for (var k = 0; k < rows.hub.length; k++) {
+        if (rows.hub[k].kind + ':' + rows.hub[k].id === keep) { nextIndex = k; break; }
+      }
+    }
+    if (activeRow === 'hub') focusedIndex = nextIndex;
+    rebuildDots();
+    focusTo(activeRow === 'hub' ? nextIndex : Math.min(focusedIndex, Math.max(0, currentList().length - 1)), true);
+  }
+
+  function loadHa() {
+    if (paused() || !window.Glasshouse || !Glasshouse.ha || typeof Glasshouse.ha.entities !== 'function') return;
+    Glasshouse.ha.entities(function (err, entities) {
+      if (err || !entities || paused()) return;
+      // Update existing textures in place when the same entity list returns, so scrolling stays smooth
+      var same = entities.length === rows.ha.length;
+      if (same) {
+        for (var c = 0; c < entities.length; c++) {
+          if (rows.ha[c].id !== entities[c].id) { same = false; break; }
+        }
+      }
+      if (same && entities.length) {
+        for (var u = 0; u < entities.length; u++) {
+          var before = rows.ha[u].entity, after = entities[u];
+          if (before.readOnly !== after.readOnly && u === focusedIndex && activeRow === 'ha') dismiss();
+          rows.ha[u].title = entities[u].name;
+          rows.ha[u].entity = entities[u];
+          if (before.name !== after.name || before.state !== after.state ||
+              before.valueText !== after.valueText || before.active !== after.active ||
+              before.readOnly !== after.readOnly || before.pct !== after.pct ||
+              before.currentTemp !== after.currentTemp || before.tempUnit !== after.tempUnit ||
+              before.deviceClass !== after.deviceClass) paintCardTexture(rows.ha[u], null);
+        }
+        if (activeRow === 'ha') updateHud();
+        return;
+      }
+      if (activeRow === 'ha') dismiss();
+      disposeRow(rows.ha);
+      var nextHa = [];
+      for (var i = 0; i < entities.length; i++) {
+        var ent = entities[i];
+        nextHa.push(makeItem('ha', ent.id, ent.name, '', null, ent));
+      }
+      rows.ha = nextHa;
+      if (activeRow === 'ha' && !rows.ha.length) activeRow = 'hub';
+      if (activeRow === 'ha') {
+        rebuildDots();
+        focusTo(Math.min(focusedIndex, Math.max(0, rows.ha.length - 1)), true);
+      } else {
+        updateHud();
+      }
+      syncHaPolling();
+    });
+  }
+
+  function syncHaPolling() {
+    clearInterval(haTimer);
+    haTimer = null;
+    if (!covered && !document.hidden && activeRow === 'ha' && rows.ha.length) {
+      haTimer = setInterval(loadHa, 15000);
+    }
+  }
+
+  function loadWeather() {
+    if (!window.Glasshouse || typeof Glasshouse.weather !== 'function') return;
+    Glasshouse.weather(function (err, w) {
+      if (err || !w || w.temp === undefined || w.temp === null) {
+        weatherText = '';
+      } else {
+        var tStr = Math.round(w.temp) + '\u00b0';
+        weatherText = w.condition ? (tStr + ' ' + w.condition) : tStr;
+      }
+      updateClock();
+    });
+  }
+
+  function load() {
+    if (window.Glasshouse && typeof Glasshouse.catalogue === 'function') {
+      Glasshouse.catalogue(function (err, cat) {
+        if (err) return setTimeout(load, 2000);
+        applyCatalogue(cat);
+      });
+      loadHa();
+      loadWeather();
+    } else {
+      applyCatalogue({
+        apps: [
+          { id: 'youtube', title: 'YouTube' },
+          { id: 'netflix', title: 'Netflix' },
+          { id: 'plex', title: 'Plex', hidden: true },
+          { id: 'disney', title: 'Disney+', folder: true },
+          { id: 'appletv', title: 'Apple TV' },
+          { id: 'spotify', title: 'Spotify' }
+        ],
+        inputs: [
+          { id: 'hdmi1', title: 'HDMI 1 · Apple TV', port: 1 },
+          { id: 'hdmi2', title: 'HDMI 2 · PS5', port: 2 },
+          { id: 'hdmi3', title: 'HDMI 3', port: 3, hidden: true }
+        ]
+      });
+    }
+  }
+
+  // --- Clock ---
+  var clockTimer = null;
+  function updateClock() {
+    var d = new Date();
+    clockEl.textContent = ('0' + d.getHours()).slice(-2) + ':' + ('0' + d.getMinutes()).slice(-2);
+    var days = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+    var months = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+    var base = days[d.getDay()] + ', ' + d.getDate() + ' ' + months[d.getMonth()];
+    dateEl.textContent = weatherText ? (base + ' · ' + weatherText) : base;
+  }
+  function startClock() {
+    updateClock();
+    clearInterval(clockTimer);
+    clockTimer = setInterval(updateClock, 15000);
+    clearInterval(weatherTimer);
+    weatherTimer = setInterval(loadWeather, 900000);
+  }
+
+  function el(selector) { return document.querySelector(selector); }
+  function paused() { return covered || document.hidden; }
+  var opening = false;
+  var panel = el('#panel'), card = null, holdTimer = 0, keyHeld = false;
+  function selected() {
+    var item = currentList()[focusedIndex];
+    return item && item.kind === 'ha' ? item.entity : null;
+  }
+  function dimmer(item) {
+    return item && !item.error && item.domain === 'light' && !item.readOnly && (item.adjustable || item.hasTemp);
+  }
+  function cancelHold() {
+    clearTimeout(holdTimer);
+    holdTimer = 0;
+  }
+  function startHold(item) {
+    cancelHold();
+    if (!dimmer(item) || opening) return;
+    holdTimer = setTimeout(function () {
+      holdTimer = 0;
+      if (!paused() && selected() && selected().id === item.id) {
+        showCard(selected());
+      }
+    }, 450);
+  }
+  function closeCard() {
+    cancelHold();
+    card = null;
+    document.body.className = '';
+  }
+  function showCard(item) {
+    var fields = [];
+    function field(label, action, value, min, max, step, unit) {
+      fields.push({ label: label, action: action, value: value, original: value, min: min, max: max, step: step, unit: unit });
+    }
+    if (dimmer(item)) {
+      if (item.adjustable) field('Brightness', 'brightness', item.pct || 0, 0, 100, 5, '%');
+      if (item.hasTemp) field('Colour temperature', 'color_temp', item.kelvin || null,
+        item.minKelvin || 2000, item.maxKelvin || 6500, 100, ' K');
+    } else if (!item.error && !item.readOnly && item.domain === 'climate' && typeof item.targetTemp === 'number') {
+      field('Target temperature', 'temperature', item.targetTemp, item.minTemp, item.maxTemp,
+        item.step > 0 ? item.step : 0.5, item.tempUnit || '°');
+    }
+    card = { id: item.id, fields: fields, index: 0 };
+    el('#device').textContent = item.name;
+    el('#reading').textContent = item.error || item.valueText || item.state;
+    el('#detail').textContent = item.subText || '';
+    document.body.className = 'adjusting';
+    paintCard();
+  }
+  function paintCard() {
+    var field = card.fields[card.index];
+    el('#adjust').style.display = field ? '' : 'none';
+    el('#alternate').style.display = card.fields.length > 1 ? '' : 'none';
+    var changed = card.fields.some(function (f) { return f.original !== f.value; });
+    el('#confirm').textContent = changed ? 'OK   Apply' : 'OK   Close';
+    if (!field) return;
+    el('#field').textContent = field.label;
+    el('#level').className = field.action === 'color_temp' ? 'warm' : '';
+    var fraction = (field.value - field.min) / (field.max - field.min);
+    el('#level span').style.display = field.value === null ? 'none' : '';
+    el('#level span').style.width = Math.max(0, Math.min(100, fraction * 100)) + '%';
+    el('#setting').textContent = field.value === null ? 'Auto' : field.value + field.unit;
+    if (card.fields.length > 1) el('#alternate').textContent = '↕   ' + card.fields[1 - card.index].label;
+  }
+  function adjust(delta, vertical) {
+    if (!card || !card.fields.length || opening) return;
+    if (vertical && card.fields.length > 1) {
+      card.index = 1 - card.index;
+    } else {
+      var f = card.fields[card.index];
+      var base = f.value === null ? (f.min + f.max) / 2 : f.value;
+      f.value = Math.max(f.min, Math.min(f.max, Math.round((base + f.step * delta) * 100) / 100));
+    }
+    paintCard();
+  }
+  function confirm() {
+    if (!card || opening) return;
+    var changes = card.fields.filter(function (f) { return f.original !== f.value; });
+    var id = card.id;
+    closeCard();
+    // Colour temperature turns the bulb on. A final brightness of zero wins.
+    if (changes.length && changes[0].action === 'brightness' && changes[0].value === 0) changes.length = 1;
+    if (changes.length) act(id, changes);
+  }
+  function act(id, changes) {
+    opening = true;
+    function next(error) {
+      if (!error && changes.length) {
+        var change = changes.pop();
+        return Glasshouse.ha.act(id, change.action, change.value, next);
+      }
+      opening = false;
+      if (error && !paused()) errEl.textContent = error.message || 'Home Assistant did not respond';
+      // Home Assistant may still return the old state as the service completes.
+      setTimeout(function () { if (!paused()) loadHa(); }, 350);
+    }
+    next();
+  }
+  el('#less').onclick = function () { adjust(-1); };
+  el('#more').onclick = function () { adjust(1); };
+  el('#alternate').onclick = function () { adjust(1, true); };
+  el('#confirm').onclick = confirm;
+  el('#dismiss').onclick = closeCard;
+  panel.onclick = function (e) { if (e.target === panel) closeCard(); };
+
+  function activate() {
+    if (opening || paused()) return;
+    var tile = currentList()[focusedIndex];
+    if (!tile) return;
+    if (tile.kind !== 'ha') return tile.open();
+    var entity = tile.entity;
+    if (entity.domain !== 'camera' && (entity.error || entity.readOnly || entity.domain === 'climate')) {
+      return showCard(entity);
+    }
+    act(entity.id, [{ action: 'toggle' }]);
+  }
+  function release() {
+    if (holdTimer) { cancelHold(); activate(); }
+  }
+  function cancelPress() {
+    cancelHold();
+    keyHeld = false;
+    pressed = null;
+  }
+  function dismiss() {
+    cancelPress();
+    closeCard();
+  }
+
+  // Project the visible faces with the same camera as the gallery. The
+  // centre card is painted last and wins where two cards overlap.
+  var pressed = null;
+  function hit(ev) {
+    var x = ev.clientX / window.innerWidth * 2 - 1;
+    var y = 1 - ev.clientY / window.innerHeight * 2;
+    for (var i = visibleCount - 1; i >= 0; i--) {
+      var face = drawOrder[i];
+      if (x >= face.left && x <= face.right && y >= face.bottom && y <= face.top) return face.idx;
+    }
+    return -1;
+  }
+  canvas.addEventListener('mousedown', function (ev) {
+    if (ev.button !== 0 || paused() || card || keyHeld || opening) return;
+    var i = hit(ev);
+    if (i < 0) return;
+    ev.preventDefault();
+    if (i !== focusedIndex) return focusTo(i, false);
+    pressed = currentList()[i];
+    startHold(selected());
+  });
+  window.addEventListener('mouseup', function (ev) {
+    if (!pressed) return;
+    if (ev.target === canvas && pressed === currentList()[focusedIndex] && hit(ev) === focusedIndex && !card) {
+      cancelHold();
+      activate();
+    }
+    pressed = null;
+    cancelHold();
+  });
+  window.addEventListener('blur', cancelPress);
+  tabHubEl.onclick = function () { switchRow('hub'); };
+  tabHaEl.onclick = function () { switchRow('ha'); };
+
+  // --- Remote & keyboard ---
+  function wheelStep(step, direction) {
+    if (covered || document.hidden) return;
+    cancelPress();
+    if (card) return adjust(step);
+    if (direction === 'vertical') stepRow(step);
+    else focusTo(focusedIndex + step, false);
+  }
+
+  if (window.Glasshouse && typeof Glasshouse.onWheel === 'function') {
+    Glasshouse.onWheel(wheelStep);
+  } else {
+    // Older Glasshouse releases only deliver the browser's own wheel events.
+    document.addEventListener('onwheel' in document ? 'wheel' : 'mousewheel', function (e) {
+      var delta = e.deltaY !== undefined ? e.deltaY : -e.wheelDelta;
+      if (!delta) return;
+      e.preventDefault();
+      wheelStep(delta > 0 ? 1 : -1, 'horizontal');
+    });
+  }
+
+  document.addEventListener('keydown', function (e) {
+    var k = e.keyCode;
+    if (paused()) return;
+    if (k === 13) {
+      e.preventDefault();
+      if (keyHeld || e.repeat || pressed) return;
+      keyHeld = true;
+      if (card) confirm();
+      else if (dimmer(selected())) startHold(selected());
+      else activate();
+      return;
+    }
+    if (k >= 37 && k <= 40) {
+      cancelPress();
+      var delta = k < 39 ? -1 : 1;
+      if (card) adjust(delta, k === 38 || k === 40);
+      else if (k === 38 || k === 40) stepRow(delta);
+      else focusTo(focusedIndex + delta, false);
+    } else if (card && (k === 461 || k === 27 || k === 8)) dismiss();
+    else return;
+    e.preventDefault();
+  });
+  document.addEventListener('keyup', function (e) {
+    if (e.keyCode !== 13 || !keyHeld) return;
+    keyHeld = false;
+    release();
+  });
+
+  document.addEventListener('visibilitychange', function () {
+    if (document.hidden) {
+      sleep();
+      clearInterval(clockTimer);
+      clearInterval(weatherTimer);
+      clearInterval(haTimer);
+    } else if (!covered) {
+      startClock();
+      if (!rows.hub.length) load();
+      else loadHa();
+      wake();
+    }
+  });
+
+  if (window.Glasshouse) {
+    if (typeof Glasshouse.onHome === 'function') {
+      Glasshouse.onHome(function () { dismiss(); activeRow = 'hub'; rowIndex.hub = 0; rebuildDots(); focusTo(0, false); syncHaPolling(); });
+    }
+    if (typeof Glasshouse.onChanged === 'function') {
+      Glasshouse.onChanged(load);
+    }
+    if (typeof Glasshouse.onCovered === 'function') {
+      Glasshouse.onCovered(function (isCovered) {
+        covered = !!isCovered;
+        if (covered) {
+          sleep();
+          clearInterval(clockTimer);
+          clearInterval(weatherTimer);
+          clearInterval(haTimer);
+        } else if (!document.hidden) {
+          startClock();
+          load();
+          wake();
+        }
+      });
+    }
+  }
+
+  if (document.fonts && document.fonts.ready && typeof document.fonts.ready.then === 'function') {
+    document.fonts.ready.then(function () {
+      var keys = ['hub', 'ha'];
+      for (var r = 0; r < keys.length; r++) {
+        var list = rows[keys[r]];
+        for (var i = 0; i < list.length; i++) {
+          if (list[i].kind === 'ha' || !list[i].icon) paintCardTexture(list[i], null);
+        }
+      }
+    });
+  }
+
+  if (!paused()) { startClock(); load(); }
+})();
+</script>
+</body>
+</html>

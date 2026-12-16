@@ -1,0 +1,13 @@
+{
+  "manifest": 1,
+  "version": "1.2.1",
+  "author": "fidgetymo",
+  "license": "MIT",
+  "main": "index.html",
+  "name": {
+    "en": "Prism 3D"
+  },
+  "description": {
+    "en": "Prism 3D with inputs and apps in one gallery. Inputs come first, then apps, following the tiles shown on Glasshouse Home. Home Assistant stays on its own row. Drawing stops at rest and while covered. Requires WebGL 1."
+  }
+}

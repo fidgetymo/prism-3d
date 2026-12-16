@@ -1,0 +1,23 @@
+# Prism 3D
+
+Personal fork of [Glasshouse Prism 3D](https://github.com/rorygallagher2024/glasshouse-catalog/tree/main/packages/launchers/prism-3d).
+
+This build keeps the WebGL gallery and puts the tiles Glasshouse Home currently shows into one row:
+
+- Inputs first, in the Inputs tab order
+- Apps after that, in the Apps row order
+- Hidden apps, hidden inputs, unused inputs left out by Glasshouse, hidden Apps or Inputs rows, and apps in More apps are omitted
+- LG Home appears only when Glasshouse Home still shows that tile
+- Home Assistant devices stay on the separate Home row
+
+## Install on the TV
+
+In Glasshouse, open Home, then Community launchers, and install:
+
+```
+https://github.com/fidgetymo/prism-3d
+```
+
+Then choose Prism 3D under Launchers.
+
+Based on Prism 3D 1.2.0 by Glasshouse, MIT.
