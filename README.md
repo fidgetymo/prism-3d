@@ -11,6 +11,7 @@ This build keeps the WebGL gallery and puts the tiles Glasshouse Home currently 
 - Opening the launcher lands on the last app or input Glasshouse reports
 - The bottom title, count, and carousel dots are hidden
 - Home Assistant devices stay on the separate Home row
+- Cameras on that row show as a grid of live previews. OK opens the camera full screen
 
 ## Install on the TV
 

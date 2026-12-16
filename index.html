@@ -19,6 +19,18 @@
 html,body{width:100%;height:100%;overflow:hidden;color:#f7fbff;font-family:Manrope,sans-serif;-webkit-user-select:none;user-select:none}
 body{background:#050914 url(spectrum.jpg) center center/cover no-repeat}
 #gl{position:absolute;left:0;top:26%;width:100%;height:58%;display:block}
+body.cameras #gl{visibility:hidden}
+#camgrid{display:none;position:absolute;left:5vw;right:5vw;top:22vh;bottom:7vh;pointer-events:auto}
+body.cameras #camgrid{display:block}
+#camrow{display:-webkit-flex;display:flex;-webkit-justify-content:center;justify-content:center}
+.camcell{width:28vw;margin:0 1.1vw;cursor:pointer}
+.camcell .pic{position:relative;width:100%;height:0;padding-bottom:56.25%;border-radius:1.3vw;overflow:hidden;background:#070b16;box-shadow:0 0 0 2px rgba(255,255,255,.1)}
+.camcell.on .pic{box-shadow:0 0 0 .42vh #abedff,0 0 1.8vh rgba(89,207,255,.6)}
+.camcell img{position:absolute;left:0;top:0;width:100%;height:100%;object-fit:cover;background:#070b16}
+.camcell .name{margin-top:1.3vh;text-align:center;font-size:2.55vh;color:#e7eefc;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#halight{display:none;margin:4.2vh auto 0;width:26vw;padding:1.5vh 1vw;text-align:center;border-radius:1.2vw;background:rgba(16,22,40,.78);font-size:2.45vh;color:#e7eefc;cursor:pointer}
+#halight.show{display:block}
+#halight.on{box-shadow:0 0 0 .42vh #abedff,0 0 1.8vh rgba(89,207,255,.6)}
 #hud{position:absolute;left:0;top:0;right:0;bottom:0;pointer-events:none}
 #top{position:absolute;left:5.5vw;right:5.5vw;top:6.4vh}
 #tabs{position:absolute;top:1vh;pointer-events:auto;white-space:nowrap}
@@ -80,6 +92,10 @@ body{background:#050914 url(spectrum.jpg) center center/cover no-repeat}
   <div id="dots"></div>
   <div id="error"></div>
 </div>
+<div id="camgrid">
+  <div id="camrow"></div>
+  <div id="halight"></div>
+</div>
 <div id="panel">
   <section id="card" role="dialog" aria-labelledby="device">
     <h2 id="device"></h2>
@@ -105,6 +121,11 @@ body{background:#050914 url(spectrum.jpg) center center/cover no-repeat}
   var errEl = document.getElementById('error');
   var tabHubEl = document.getElementById('tab-hub');
   var tabHaEl = document.getElementById('tab-ha');
+  var camGridEl = document.getElementById('camgrid');
+  var camRowEl = document.getElementById('camrow');
+  var haLightEl = document.getElementById('halight');
+  var camRetry = null;
+  var lightFocus = false;
 
   var glOpts = { alpha: true, antialias: false, depth: false, stencil: false, preserveDrawingBuffer: false, powerPreference: 'high-performance' };
   var gl = canvas.getContext('webgl', glOpts) || canvas.getContext('experimental-webgl', glOpts);
@@ -736,6 +757,186 @@ body{background:#050914 url(spectrum.jpg) center center/cover no-repeat}
     wake();
   }
 
+  function haCameras() {
+    var out = [];
+    for (var i = 0; i < rows.ha.length; i++) {
+      if (rows.ha[i].entity && rows.ha[i].entity.domain === 'camera') out.push(rows.ha[i]);
+    }
+    return out;
+  }
+
+  function haLightItem() {
+    for (var i = 0; i < rows.ha.length; i++) {
+      if (rows.ha[i].entity && rows.ha[i].entity.domain !== 'camera') return rows.ha[i];
+    }
+    return null;
+  }
+
+  function cameraGridOn() {
+    return activeRow === 'ha' && haCameras().length > 0;
+  }
+
+  function cameraIndexOf(id) {
+    var cams = haCameras();
+    for (var i = 0; i < cams.length; i++) if (cams[i].id === id) return i;
+    return 0;
+  }
+
+  function focusHaId(id) {
+    for (var i = 0; i < rows.ha.length; i++) {
+      if (rows.ha[i].id === id) {
+        focusedIndex = i;
+        break;
+      }
+    }
+    updateHud();
+  }
+
+  function setBodyClass(name, on) {
+    var cls = (' ' + (document.body.className || '') + ' ').replace(' ' + name + ' ', ' ');
+    if (on) cls += name + ' ';
+    document.body.className = cls.replace(/^\s+|\s+$/g, '');
+  }
+
+  function stopCameraPreviews() {
+    clearTimeout(camRetry);
+    camRetry = null;
+    var imgs = camRowEl.getElementsByTagName('img');
+    for (var i = 0; i < imgs.length; i++) {
+      imgs[i].onload = null;
+      imgs[i].onerror = null;
+      if (imgs[i].getAttribute('src')) imgs[i].removeAttribute('src');
+    }
+  }
+
+  function startCameraPreviews() {
+    if (!cameraGridOn() || paused()) return;
+    var cams = haCameras();
+    var imgs = camRowEl.getElementsByTagName('img');
+    for (var i = 0; i < imgs.length && i < cams.length; i++) {
+      (function (img, id) {
+        img.onerror = function () {
+          if (!cameraGridOn() || paused()) return;
+          clearTimeout(camRetry);
+          camRetry = setTimeout(startCameraPreviews, 3000);
+        };
+        if (!img.getAttribute('src')) img.src = '/api/ha/bar/camera?id=' + encodeURIComponent(id);
+      })(imgs[i], cams[i].id);
+    }
+  }
+
+  function paintCameraFocus() {
+    var cells = camRowEl.childNodes;
+    var current = rows.ha[focusedIndex];
+    var focusId = current ? current.id : '';
+    for (var i = 0; i < cells.length; i++) {
+      cells[i].className = !lightFocus && cells[i].getAttribute('data-id') === focusId ? 'camcell on' : 'camcell';
+    }
+    var light = haLightItem();
+    var lightText = '';
+    if (light && light.entity) {
+      lightText = light.title + '  ' + (light.entity.active ? 'On' : 'Off');
+    }
+    haLightEl.textContent = lightText;
+    haLightEl.className = (light ? 'show' : '') + (light && lightFocus ? ' on' : '');
+  }
+
+  function renderCameraGrid() {
+    var cams = haCameras();
+    var key = [];
+    for (var i = 0; i < cams.length; i++) key.push(cams[i].id);
+    var nextKey = key.join('|');
+    if (camRowEl.getAttribute('data-key') !== nextKey) {
+      stopCameraPreviews();
+      camRowEl.innerHTML = '';
+      for (var c = 0; c < cams.length; c++) {
+        var cell = document.createElement('div');
+        cell.className = 'camcell';
+        cell.setAttribute('data-id', cams[c].id);
+        var pic = document.createElement('div');
+        pic.className = 'pic';
+        var img = document.createElement('img');
+        img.alt = cams[c].title;
+        pic.appendChild(img);
+        var name = document.createElement('div');
+        name.className = 'name';
+        name.textContent = cams[c].title;
+        cell.appendChild(pic);
+        cell.appendChild(name);
+        cell.onclick = function () {
+          var id = this.getAttribute('data-id');
+          if (!lightFocus && rows.ha[focusedIndex] && rows.ha[focusedIndex].id === id) return activate();
+          lightFocus = false;
+          focusHaId(id);
+          paintCameraFocus();
+        };
+        camRowEl.appendChild(cell);
+      }
+      camRowEl.setAttribute('data-key', nextKey);
+    } else {
+      var names = camRowEl.childNodes;
+      for (var n = 0; n < names.length && n < cams.length; n++) {
+        var label = names[n].getElementsByClassName('name')[0];
+        if (label) label.textContent = cams[n].title;
+      }
+    }
+    haLightEl.onclick = function () {
+      var light = haLightItem();
+      if (!light) return;
+      if (lightFocus) return activate();
+      lightFocus = true;
+      focusHaId(light.id);
+      paintCameraFocus();
+    };
+    paintCameraFocus();
+  }
+
+  function syncCameraGrid() {
+    var on = cameraGridOn();
+    setBodyClass('cameras', on);
+    if (!on || paused()) {
+      stopCameraPreviews();
+      return;
+    }
+    var current = rows.ha[focusedIndex];
+    if (current && current.entity && current.entity.domain !== 'camera' && haLightItem()) lightFocus = true;
+    else lightFocus = false;
+    if (!lightFocus && (!current || !current.entity || current.entity.domain !== 'camera')) {
+      focusHaId(haCameras()[0].id);
+    }
+    renderCameraGrid();
+    startCameraPreviews();
+  }
+
+  function moveCameraGrid(k) {
+    var cams = haCameras();
+    if (!cams.length) return;
+    if (k === 37 || k === 39) {
+      if (lightFocus) return;
+      var idx = cameraIndexOf(rows.ha[focusedIndex] ? rows.ha[focusedIndex].id : '');
+      idx = Math.max(0, Math.min(cams.length - 1, idx + (k === 37 ? -1 : 1)));
+      focusHaId(cams[idx].id);
+    } else if (k === 40) {
+      var light = haLightItem();
+      if (!lightFocus && light) {
+        lightFocus = true;
+        focusHaId(light.id);
+      }
+    } else if (k === 38) {
+      if (lightFocus) {
+        lightFocus = false;
+        focusHaId(cams[cameraIndexOf(rows.ha[focusedIndex] ? rows.ha[focusedIndex].id : '')].id);
+        if (rows.ha[focusedIndex] && rows.ha[focusedIndex].entity && rows.ha[focusedIndex].entity.domain !== 'camera') {
+          focusHaId(cams[0].id);
+        }
+      } else {
+        stepRow(-1);
+        return;
+      }
+    }
+    paintCameraFocus();
+  }
+
   function switchRow(rowName) {
     cancelPress();
     if (activeRow === rowName || !rows[rowName] || !rows[rowName].length) return;
@@ -744,6 +945,7 @@ body{background:#050914 url(spectrum.jpg) center center/cover no-repeat}
     rebuildDots();
     focusTo(rowIndex[activeRow] || 0, true);
     syncHaPolling();
+    syncCameraGrid();
   }
 
   function stepRow(delta) {
@@ -1091,6 +1293,7 @@ body{background:#050914 url(spectrum.jpg) center center/cover no-repeat}
               before.deviceClass !== after.deviceClass) paintCardTexture(rows.ha[u], null);
         }
         if (activeRow === 'ha') updateHud();
+        syncCameraGrid();
         return;
       }
       if (activeRow === 'ha') dismiss();
@@ -1109,6 +1312,7 @@ body{background:#050914 url(spectrum.jpg) center center/cover no-repeat}
         updateHud();
       }
       syncHaPolling();
+      syncCameraGrid();
     });
   }
 
@@ -1351,6 +1555,7 @@ body{background:#050914 url(spectrum.jpg) center center/cover no-repeat}
     if (covered || document.hidden) return;
     cancelPress();
     if (card) return adjust(step);
+    if (cameraGridOn()) return moveCameraGrid(direction === 'vertical' ? (step > 0 ? 40 : 38) : (step > 0 ? 39 : 37));
     if (direction === 'vertical') stepRow(step);
     else focusTo(focusedIndex + step, false);
   }
@@ -1383,6 +1588,7 @@ body{background:#050914 url(spectrum.jpg) center center/cover no-repeat}
       cancelPress();
       var delta = k < 39 ? -1 : 1;
       if (card) adjust(delta, k === 38 || k === 40);
+      else if (cameraGridOn()) moveCameraGrid(k);
       else if (k === 38 || k === 40) stepRow(delta);
       else focusTo(focusedIndex + delta, false);
     } else if (card && (k === 461 || k === 27 || k === 8)) dismiss();
@@ -1401,11 +1607,13 @@ body{background:#050914 url(spectrum.jpg) center center/cover no-repeat}
       clearInterval(clockTimer);
       clearInterval(weatherTimer);
       clearInterval(haTimer);
+      syncCameraGrid();
     } else if (!covered) {
       startClock();
       requestLand();
       if (!rows.hub.length) load();
       else loadHa();
+      syncCameraGrid();
       wake();
     }
   });
@@ -1418,6 +1626,7 @@ body{background:#050914 url(spectrum.jpg) center center/cover no-repeat}
         requestLand();
         if (!rows.hub.length) load();
         syncHaPolling();
+        syncCameraGrid();
       });
     }
     if (typeof Glasshouse.onChanged === 'function') {
@@ -1431,10 +1640,12 @@ body{background:#050914 url(spectrum.jpg) center center/cover no-repeat}
           clearInterval(clockTimer);
           clearInterval(weatherTimer);
           clearInterval(haTimer);
+          syncCameraGrid();
         } else if (!document.hidden) {
           startClock();
           requestLand();
           load();
+          syncCameraGrid();
           wake();
         }
       });
