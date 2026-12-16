@@ -29,6 +29,7 @@ body{background:#050914 url(spectrum.jpg) center center/cover no-repeat}
 .tab.on:after{content:"";position:absolute;left:0;right:0;bottom:0;height:.38vh;border-radius:1vh;background:linear-gradient(90deg,#67edff,#aaacff,#f8b9fc);box-shadow:0 0 1.5vh #669dff}
 #clock-box{text-align:right}
 #clock{font:8.4vh/.96 Light,sans-serif;letter-spacing:-.04em}
+#clock .ampm{margin-left:.7vw;font-size:3.1vh;letter-spacing:.04em;vertical-align:.55vh;color:#d1d6ea}
 #date{margin-top:1.1vh;font-size:2.65vh;color:#d1d6ea}
 #caption{position:absolute;left:6vw;right:6vw;top:74%;text-align:center}
 #focus-title{font:6.7vh/1.12 Outfit,sans-serif;letter-spacing:-.02em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -1089,7 +1090,11 @@ body{background:#050914 url(spectrum.jpg) center center/cover no-repeat}
   var clockTimer = null;
   function updateClock() {
     var d = new Date();
-    clockEl.textContent = ('0' + d.getHours()).slice(-2) + ':' + ('0' + d.getMinutes()).slice(-2);
+    var hours = d.getHours();
+    var hour12 = hours % 12;
+    if (!hour12) hour12 = 12;
+    clockEl.innerHTML = hour12 + ':' + ('0' + d.getMinutes()).slice(-2) +
+      '<span class="ampm">' + (hours >= 12 ? 'PM' : 'AM') + '</span>';
     var days = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
     var months = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
     var base = days[d.getDay()] + ', ' + d.getDate() + ' ' + months[d.getMonth()];
