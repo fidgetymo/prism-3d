@@ -13,6 +13,7 @@ This build keeps the WebGL gallery and puts the tiles Glasshouse Home currently 
 - The bottom title, count, and carousel dots are hidden
 - Home Assistant devices stay on the separate Home row
 - Cameras on that row show as a grid of live previews. OK opens the camera full screen
+- Closing the screensaver restarts those camera previews and stays on the Home tab
 
 ## Install on the TV
 

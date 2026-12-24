@@ -125,7 +125,11 @@ body.cameras #camgrid{display:block}
   var camRowEl = document.getElementById('camrow');
   var haLightEl = document.getElementById('halight');
   var camRetry = null;
+  var camWatch = null;
+  var camRestart = false;
   var lightFocus = false;
+  var saverOn = false;
+  var saverPoll = null;
 
   var glOpts = { alpha: true, antialias: false, depth: false, stencil: false, preserveDrawingBuffer: false, powerPreference: 'high-performance' };
   var gl = canvas.getContext('webgl', glOpts) || canvas.getContext('experimental-webgl', glOpts);
@@ -801,31 +805,74 @@ body.cameras #camgrid{display:block}
     document.body.className = cls.replace(/^\s+|\s+$/g, '');
   }
 
+  function cameraPreviewUrl(id) {
+    return '/api/ha/bar/camera?id=' + encodeURIComponent(id) + '&_=' + Date.now();
+  }
+
+  function stopCameraWatch() {
+    clearInterval(camWatch);
+    camWatch = null;
+  }
+
   function stopCameraPreviews() {
     clearTimeout(camRetry);
     camRetry = null;
+    stopCameraWatch();
     var imgs = camRowEl.getElementsByTagName('img');
     for (var i = 0; i < imgs.length; i++) {
       imgs[i].onload = null;
       imgs[i].onerror = null;
-      if (imgs[i].getAttribute('src')) imgs[i].removeAttribute('src');
+      imgs[i].removeAttribute('data-started');
+      imgs[i].removeAttribute('src');
+      imgs[i].src = '';
     }
   }
 
-  function startCameraPreviews() {
+  function cameraPreviewDead(img) {
+    var started;
+    if (!img.getAttribute('src')) return true;
+    if (img.naturalWidth) return false;
+    started = Number(img.getAttribute('data-started') || 0);
+    return !started || Date.now() - started > 4000;
+  }
+
+  function watchCameraPreviews() {
+    if (camWatch || !cameraGridOn() || paused()) return;
+    camWatch = setInterval(function () {
+      var imgs, i, dead = false;
+      if (!cameraGridOn() || paused()) {
+        stopCameraWatch();
+        return;
+      }
+      imgs = camRowEl.getElementsByTagName('img');
+      for (i = 0; i < imgs.length; i++) {
+        if (cameraPreviewDead(imgs[i])) dead = true;
+      }
+      if (dead) startCameraPreviews(true);
+    }, 2500);
+  }
+
+  function startCameraPreviews(restart) {
     if (!cameraGridOn() || paused()) return;
     var cams = haCameras();
     var imgs = camRowEl.getElementsByTagName('img');
+    var force = restart || camRestart;
+    camRestart = false;
     for (var i = 0; i < imgs.length && i < cams.length; i++) {
       (function (img, id) {
         img.onerror = function () {
           if (!cameraGridOn() || paused()) return;
           clearTimeout(camRetry);
-          camRetry = setTimeout(startCameraPreviews, 3000);
+          camRetry = setTimeout(function () { startCameraPreviews(true); }, 3000);
         };
-        if (!img.getAttribute('src')) img.src = '/api/ha/bar/camera?id=' + encodeURIComponent(id);
+        if (force || cameraPreviewDead(img)) {
+          img.removeAttribute('src');
+          img.setAttribute('data-started', String(Date.now()));
+          img.src = cameraPreviewUrl(id);
+        }
       })(imgs[i], cams[i].id);
     }
+    watchCameraPreviews();
   }
 
   function paintCameraFocus() {
@@ -894,11 +941,12 @@ body.cameras #camgrid{display:block}
     paintCameraFocus();
   }
 
-  function syncCameraGrid() {
+  function syncCameraGrid(restart) {
     var on = cameraGridOn();
     setBodyClass('cameras', on);
     if (!on || paused()) {
       stopCameraPreviews();
+      syncSaverPoll();
       return;
     }
     var current = rows.ha[focusedIndex];
@@ -908,7 +956,8 @@ body.cameras #camgrid{display:block}
       focusHaId(haCameras()[0].id);
     }
     renderCameraGrid();
-    startCameraPreviews();
+    startCameraPreviews(restart);
+    syncSaverPoll();
   }
 
   function moveCameraGrid(k) {
@@ -1224,6 +1273,8 @@ body.cameras #camgrid{display:block}
       rowIndex.hub = idx;
       rebuildDots();
       focusTo(idx, true);
+      syncHaPolling();
+      syncCameraGrid();
     };
     req.onerror = req.ontimeout = function () { landPending = false; };
     req.send();
@@ -1391,24 +1442,65 @@ body.cameras #camgrid{display:block}
 
   function el(selector) { return document.querySelector(selector); }
   function paused() { return covered || document.hidden; }
+  function applySaverState(now) {
+    now = !!now;
+    if (now && !saverOn) {
+      saverOn = true;
+      camRestart = true;
+      if (!paused()) restLauncher();
+      else syncCameraGrid();
+    } else if (!now && saverOn) {
+      saverOn = false;
+      if (!document.hidden) resumeLauncher();
+    } else {
+      saverOn = now;
+    }
+    syncSaverPoll();
+  }
+  function checkSaverSoon() {
+    if (typeof XMLHttpRequest === 'undefined') return;
+    var req = new XMLHttpRequest();
+    req.open('POST', '/api/home/beat', true);
+    req.timeout = 3000;
+    req.setRequestHeader('Content-Type', 'application/json');
+    req.onload = function () {
+      var r = null;
+      try { r = JSON.parse(req.responseText); } catch (e) {}
+      if (r) applySaverState(r.saver);
+    };
+    req.send('{"focused":true,"visible":"' + (document.visibilityState || '') + '"}');
+  }
+  function syncSaverPoll() {
+    var need = cameraGridOn() || saverOn;
+    if (!need) {
+      clearInterval(saverPoll);
+      saverPoll = null;
+      return;
+    }
+    if (saverPoll) return;
+    saverPoll = setInterval(checkSaverSoon, 1000);
+    checkSaverSoon();
+  }
   function restLauncher() {
     covered = true;
+    camRestart = true;
     sleep();
     clearInterval(clockTimer);
     clearInterval(weatherTimer);
     clearInterval(haTimer);
     syncCameraGrid();
   }
-  function resumeLauncher() {
+  function resumeLauncher(land) {
     if (document.hidden) return;
     holdOpenUntil = Date.now() + 4000;
     covered = false;
+    camRestart = true;
     startClock();
-    requestLand();
+    if (land) requestLand();
     if (!rows.hub.length) load();
     else loadHa();
     syncHaPolling();
-    syncCameraGrid();
+    syncCameraGrid(true);
     wake();
   }
   var opening = false;
@@ -1626,6 +1718,7 @@ body.cameras #camgrid{display:block}
 
   document.addEventListener('visibilitychange', function () {
     if (document.hidden) {
+      camRestart = true;
       sleep();
       clearInterval(clockTimer);
       clearInterval(weatherTimer);
@@ -1641,7 +1734,7 @@ body.cameras #camgrid{display:block}
       Glasshouse.onHome(function () {
         dismiss();
         activeRow = 'hub';
-        resumeLauncher();
+        resumeLauncher(true);
       });
     }
     if (typeof Glasshouse.onChanged === 'function') {
@@ -1657,6 +1750,11 @@ body.cameras #camgrid{display:block}
           holdOpenUntil = 0;
           resumeLauncher();
         }
+      });
+    }
+    if (typeof Glasshouse.onBeat === 'function') {
+      Glasshouse.onBeat(function (view) {
+        applySaverState(view && view.saver);
       });
     }
   }
