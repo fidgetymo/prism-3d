@@ -9,6 +9,7 @@ This build keeps the WebGL gallery and puts the tiles Glasshouse Home currently 
 - Hidden apps, hidden inputs, unused inputs left out by Glasshouse, hidden Apps or Inputs rows, and apps in More apps are omitted
 - LG Home appears only when Glasshouse Home still shows that tile
 - Opening the launcher lands on the last app or input Glasshouse reports
+- Returning to Home wakes the gallery and accepts the arrow keys immediately, without waiting for Glasshouse's next heartbeat
 - The bottom title, count, and carousel dots are hidden
 - Home Assistant devices stay on the separate Home row
 - Cameras on that row show as a grid of live previews. OK opens the camera full screen

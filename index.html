@@ -688,6 +688,9 @@ body.cameras #camgrid{display:block}
   var scrollPos = 0;
   var scrollVel = 0;
   var covered = !!(window.Glasshouse && Glasshouse.isCovered && Glasshouse.isCovered());
+  // Glasshouse reports "covered" only on its 5 s heartbeat. After Home returns,
+  // a beat already in flight can still say covered, so ignore that for a moment.
+  var holdOpenUntil = 0;
   var rafId = 0;
   var lastTs = 0;
   var dotEls = [];
@@ -1388,6 +1391,26 @@ body.cameras #camgrid{display:block}
 
   function el(selector) { return document.querySelector(selector); }
   function paused() { return covered || document.hidden; }
+  function restLauncher() {
+    covered = true;
+    sleep();
+    clearInterval(clockTimer);
+    clearInterval(weatherTimer);
+    clearInterval(haTimer);
+    syncCameraGrid();
+  }
+  function resumeLauncher() {
+    if (document.hidden) return;
+    holdOpenUntil = Date.now() + 4000;
+    covered = false;
+    startClock();
+    requestLand();
+    if (!rows.hub.length) load();
+    else loadHa();
+    syncHaPolling();
+    syncCameraGrid();
+    wake();
+  }
   var opening = false;
   var panel = el('#panel'), card = null, holdTimer = 0, keyHeld = false;
   function selected() {
@@ -1608,13 +1631,8 @@ body.cameras #camgrid{display:block}
       clearInterval(weatherTimer);
       clearInterval(haTimer);
       syncCameraGrid();
-    } else if (!covered) {
-      startClock();
-      requestLand();
-      if (!rows.hub.length) load();
-      else loadHa();
-      syncCameraGrid();
-      wake();
+    } else {
+      resumeLauncher();
     }
   });
 
@@ -1623,10 +1641,7 @@ body.cameras #camgrid{display:block}
       Glasshouse.onHome(function () {
         dismiss();
         activeRow = 'hub';
-        requestLand();
-        if (!rows.hub.length) load();
-        syncHaPolling();
-        syncCameraGrid();
+        resumeLauncher();
       });
     }
     if (typeof Glasshouse.onChanged === 'function') {
@@ -1634,19 +1649,13 @@ body.cameras #camgrid{display:block}
     }
     if (typeof Glasshouse.onCovered === 'function') {
       Glasshouse.onCovered(function (isCovered) {
-        covered = !!isCovered;
-        if (covered) {
-          sleep();
-          clearInterval(clockTimer);
-          clearInterval(weatherTimer);
-          clearInterval(haTimer);
-          syncCameraGrid();
-        } else if (!document.hidden) {
-          startClock();
-          requestLand();
-          load();
-          syncCameraGrid();
-          wake();
+        if (isCovered) {
+          if (!document.hidden && Date.now() < holdOpenUntil) return;
+          holdOpenUntil = 0;
+          restLauncher();
+        } else {
+          holdOpenUntil = 0;
+          resumeLauncher();
         }
       });
     }
