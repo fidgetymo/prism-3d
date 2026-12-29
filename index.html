@@ -411,10 +411,63 @@ body.cameras #camgrid{display:block}
     return { text: str + '\u2026', px: minPx };
   }
 
+  function hdmiPortOf(d) {
+    var m = d && /^hdmi(\d+)(?::|$)/.exec(String(d.id || ''));
+    return m ? +m[1] : 0;
+  }
+
+  function drawPlexGlyph(ctx, cx, cy) {
+    var glow = ctx.createRadialGradient(cx, cy, 8, cx, cy, 96);
+    glow.addColorStop(0, 'rgba(229,160,13,0.30)');
+    glow.addColorStop(1, 'rgba(229,160,13,0)');
+    ctx.fillStyle = glow;
+    ctx.fillRect(0, 0, 256, 256);
+    // The Plex chevron, on a 24-unit grid.
+    var u = 5.4;
+    var x0 = cx - 12 * u, y0 = cy - 12 * u;
+    var pts = [4.68, 0, 11.643, 0, 19.32, 12, 11.643, 24, 4.68, 24, 12.359, 12];
+    ctx.beginPath();
+    ctx.moveTo(x0 + pts[0] * u, y0 + pts[1] * u);
+    for (var i = 2; i < pts.length; i += 2) ctx.lineTo(x0 + pts[i] * u, y0 + pts[i + 1] * u);
+    ctx.closePath();
+    ctx.fillStyle = '#e5a00d';
+    ctx.fill();
+  }
+
+  function drawPcGlyph(ctx, cx, cy) {
+    ctx.save();
+    ctx.strokeStyle = 'rgba(255,255,255,0.94)';
+    ctx.lineWidth = 8;
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    roundedRectPath(ctx, cx - 64, cy - 52, 128, 82, 10);
+    ctx.fillStyle = 'rgba(120,200,255,0.16)';
+    ctx.fill();
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(cx, cy + 30); ctx.lineTo(cx, cy + 50);
+    ctx.moveTo(cx - 30, cy + 52); ctx.lineTo(cx + 30, cy + 52);
+    ctx.stroke();
+    ctx.restore();
+  }
+
   function paintInputCard(ctx, item) {
     var s = 256;
     var title = String(item.title || 'Input');
-    var fit = fitText(ctx, title, 214, '400', 56, 24, 'Outfit, sans-serif');
+    var port = hdmiPortOf(item);
+    var fit;
+    if (port === 1 || port === 2) {
+      if (port === 2) drawPlexGlyph(ctx, s * 0.5, 104);
+      else drawPcGlyph(ctx, s * 0.5, 104);
+      fit = fitText(ctx, title, 214, '400', 36, 22, 'Outfit, sans-serif');
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillStyle = 'rgba(255,255,255,0.9)';
+      ctx.font = '400 ' + fit.px + 'px Outfit, sans-serif';
+      ctx.fillText(fit.text, s * 0.5, 212);
+      return;
+    }
+    fit = fitText(ctx, title, 214, '400', 56, 24, 'Outfit, sans-serif');
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillStyle = 'rgba(255,255,255,0.94)';
@@ -1285,17 +1338,50 @@ body.cameras #camgrid{display:block}
     if (rows.hub.length) landOnLastOpened();
   }
 
+  // HDMI 2 always gets one tile. Glasshouse renames and can hide its entries
+  // while the receiver and CoreELEC are still being found over CEC.
+  var PLEX_PORT = 2;
+  var PLEX_ID = 'hdmi2:str-an1000';
+
+  function plexInput(inputs) {
+    var first = null, shown = null, i, d;
+    for (i = 0; i < inputs.length; i++) {
+      d = inputs[i];
+      if (hdmiPortOf(d) !== PLEX_PORT) continue;
+      if (d.id === PLEX_ID) return d;
+      if (!first) first = d;
+      if (!shown && shownOnHome(d)) shown = d;
+    }
+    return shown || first || { id: 'hdmi' + PLEX_PORT, title: 'Plex', port: PLEX_PORT };
+  }
+
+  function hubKey(item) {
+    if (item.kind === 'input' && hdmiPortOf(item) === PLEX_PORT) return 'input:hdmi' + PLEX_PORT;
+    return item.kind + ':' + item.id;
+  }
+
   function applyCatalogue(cat) {
     var keep = null;
     if (activeRow === 'hub' && rows.hub[focusedIndex]) {
-      keep = rows.hub[focusedIndex].kind + ':' + rows.hub[focusedIndex].id;
+      keep = hubKey(rows.hub[focusedIndex]);
     }
     disposeRow(rows.hub);
     var nextHub = [];
     var inputs = (cat && cat.inputs) || [];
+    var plex = plexInput(inputs), plexPlaced = false;
     for (var j = 0; j < inputs.length; j++) {
       var d = inputs[j];
+      if (hdmiPortOf(d) === PLEX_PORT) {
+        if (!plexPlaced) nextHub.push(makeItem('input', plex.id, 'Plex', '', opener('input', plex.id), plex));
+        plexPlaced = true;
+        continue;
+      }
       if (shownOnHome(d)) nextHub.push(makeItem('input', d.id, d.title, d.icon || '', opener('input', d.id), d));
+    }
+    if (!plexPlaced) {
+      var at = 0;
+      while (at < nextHub.length && hdmiPortOf(nextHub[at]) < PLEX_PORT) at++;
+      nextHub.splice(at, 0, makeItem('input', plex.id, 'Plex', '', opener('input', plex.id), plex));
     }
     var apps = (cat && cat.apps) || [];
     for (var i = 0; i < apps.length; i++) {
@@ -1314,7 +1400,7 @@ body.cameras #camgrid{display:block}
     var nextIndex = 0;
     if (keep) {
       for (var k = 0; k < rows.hub.length; k++) {
-        if (rows.hub[k].kind + ':' + rows.hub[k].id === keep) { nextIndex = k; break; }
+        if (hubKey(rows.hub[k]) === keep) { nextIndex = k; break; }
       }
     }
     if (activeRow === 'hub') focusedIndex = nextIndex;
