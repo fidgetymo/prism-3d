@@ -1338,21 +1338,27 @@ body.cameras #camgrid{display:block}
     if (rows.hub.length) landOnLastOpened();
   }
 
-  // HDMI 2 always gets one tile. Glasshouse renames and can hide its entries
-  // while the receiver and CoreELEC are still being found over CEC.
+  // HDMI 2 always gets one tile, and that tile opens the Plex Box behind the
+  // receiver. Opening the receiver alone leaves the box on whatever input it
+  // was already showing. Glasshouse can hide or rename these entries while
+  // CEC is still finding them, so the child id is used even when it is hidden.
   var PLEX_PORT = 2;
-  var PLEX_ID = 'hdmi2:str-an1000';
+  var PLEX_CHILD = 'hdmi2:plex-box';
+
+  function plexChild(d) {
+    if (!d || hdmiPortOf(d) !== PLEX_PORT || d.id === 'hdmi' + PLEX_PORT) return false;
+    if (d.id === PLEX_CHILD) return true;
+    return d.id.indexOf('hdmi' + PLEX_PORT + ':') === 0 &&
+      /^plex box$/i.test(String(d.title || '').replace(/\s+/g, ' ').trim());
+  }
 
   function plexInput(inputs) {
-    var first = null, shown = null, i, d;
+    var i, d;
     for (i = 0; i < inputs.length; i++) {
       d = inputs[i];
-      if (hdmiPortOf(d) !== PLEX_PORT) continue;
-      if (d.id === PLEX_ID) return d;
-      if (!first) first = d;
-      if (!shown && shownOnHome(d)) shown = d;
+      if (plexChild(d)) return { id: d.id, title: 'Plex', port: PLEX_PORT };
     }
-    return shown || first || { id: 'hdmi' + PLEX_PORT, title: 'Plex', port: PLEX_PORT };
+    return { id: PLEX_CHILD, title: 'Plex', port: PLEX_PORT };
   }
 
   function hubKey(item) {

@@ -7,7 +7,7 @@ This build keeps the WebGL gallery and puts the tiles Glasshouse Home currently 
 - Inputs first, in the Inputs tab order
 - Apps after that, in the Apps row order
 - Hidden apps, hidden inputs, unused inputs left out by Glasshouse, hidden Apps or Inputs rows, and apps in More apps are omitted
-- HDMI 2 always shows a single Plex tile, even when Glasshouse hides or splits its CEC entries
+- HDMI 2 always shows a single Plex tile, and opening it selects the Plex Box behind the receiver
 - HDMI 1 shows a PC icon and HDMI 2 shows a Plex icon
 - LG Home appears only when Glasshouse Home still shows that tile
 - Opening the launcher lands on the last app or input Glasshouse reports
